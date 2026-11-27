@@ -122,7 +122,7 @@ PROVIDER_SPECS = {
         "name": "Google Gemini",
         "env_key": "GEMINI_API_KEY",
         "env_model": "GEMINI_MODEL",
-        "default_model": "gemini-3.5-flash",
+        "default_model": "gemini-flash-latest",
     },
     "groq": {
         "name": "Groq LPU Engine",
@@ -147,6 +147,24 @@ PROVIDER_SPECS = {
         "env_key": "KIMI_API_KEY",
         "env_model": "KIMI_MODEL",
         "default_model": "kimi-k3",
+    },
+    "openai": {
+        "name": "OpenAI GPT",
+        "env_key": "OPENAI_API_KEY",
+        "env_model": "OPENAI_MODEL",
+        "default_model": "gpt-4.1-mini",
+    },
+    "claude": {
+        "name": "Anthropic Claude",
+        "env_key": "ANTHROPIC_API_KEY",
+        "env_model": "CLAUDE_MODEL",
+        "default_model": "claude-3-5-sonnet-20241022",
+    },
+    "deepseek": {
+        "name": "DeepSeek LLM",
+        "env_key": "DEEPSEEK_API_KEY",
+        "env_model": "DEEPSEEK_MODEL",
+        "default_model": "deepseek-chat",
     },
 }
 
@@ -260,6 +278,15 @@ class ProviderHealthService:
             elif provider_id == "kimi":
                 from backend.agents.kimi_evaluator import KimiEvaluator
                 evaluator = KimiEvaluator(model=model, timeout=12.0, max_retries=0)
+            elif provider_id == "openai":
+                from backend.agents.openai_evaluator import OpenAIEvaluator
+                evaluator = OpenAIEvaluator(model=model, timeout=12.0, max_retries=0)
+            elif provider_id == "claude":
+                from backend.agents.claude_evaluator import ClaudeEvaluator
+                evaluator = ClaudeEvaluator(model=model, timeout=12.0, max_retries=0)
+            elif provider_id == "deepseek":
+                from backend.agents.deepseek_evaluator import DeepSeekEvaluator
+                evaluator = DeepSeekEvaluator(model=model, timeout=12.0, max_retries=0)
             else:
                 raise ValueError(f"Unknown provider: {provider_id}")
 

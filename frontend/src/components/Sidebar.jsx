@@ -6,7 +6,11 @@ import {
   GitCompare,
   ShieldCheck,
   Search,
+  GitBranch,
   Sparkles,
+  Layers,
+  Scale,
+  FileCheck,
   Settings,
   FileText,
   CheckCircle2,
@@ -19,17 +23,25 @@ const NAV_SECTIONS = [
     heading: 'WORKSPACE',
     items: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-      { id: 'analyze', label: 'Analyze Policy', icon: UploadCloud },
       { id: 'library', label: 'Policy Library', icon: BookOpen },
       { id: 'compare', label: 'Policy Comparison', icon: GitCompare },
     ],
   },
   {
-    heading: 'INTELLIGENCE',
+    heading: 'COMPLIANCE WORKFLOW',
     items: [
       { id: 'indicators', label: 'Indicator Explorer', icon: ShieldCheck },
       { id: 'evidence', label: 'Evidence Explorer', icon: Search },
+      { id: 'tcam', label: 'TCAM Routing', icon: GitBranch },
       { id: 'agents', label: 'Agent Analysis', icon: Sparkles },
+    ],
+  },
+  {
+    heading: 'VERIFICATION & COMPLIANCE',
+    items: [
+      { id: 'aggregation', label: 'Aggregation & Consistency', icon: Layers },
+      { id: 'legal', label: 'Legal Mapping', icon: Scale },
+      { id: 'reports', label: 'Audit Reports', icon: FileCheck },
     ],
   },
   {
@@ -155,7 +167,7 @@ export function Sidebar({
 
           <div className="sidebar-version-tag">
             <span>Privacy Compliance AI</span>
-            <span className="sidebar-version-pill">v1.0</span>
+            <span className="sidebar-version-pill">v2.4</span>
           </div>
         </div>
       </aside>

@@ -42,8 +42,24 @@ export function EvidenceViewer({
       ? 'found'
       : 'not_found'
 
+  const evidenceQuality = !hasAnalysis
+    ? 'Pending'
+    : indicator.result?.evidence_quality || (isMatched ? 'Medium' : 'Missing')
+
+  const qualityBadgeClass =
+    evidenceQuality === 'Strong'
+      ? 'badge--success'
+      : evidenceQuality === 'Medium'
+      ? 'badge--neutral'
+      : evidenceQuality === 'Weak'
+      ? 'badge--warning'
+      : evidenceQuality === 'Missing'
+      ? 'badge--error'
+      : 'badge--neutral'
+
   const matchedBy = indicator.result?.matched_by || 'NONE'
   const anyMatches = indicator.result?.any_matches || []
+  const tcam = indicator.result?.tcam
 
   return (
     <div className="evidence-detail-panel">
@@ -54,12 +70,22 @@ export function EvidenceViewer({
             {indicator.displayId || indicator.id}
           </div>
           <div className="detail-title-block">
-            <h2 className="detail-indicator-title">{indicator.name}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <h2 className="detail-indicator-title" style={{ margin: 0 }}>{indicator.name}</h2>
+              {indicator.piplArticle && (
+                <span className="badge badge--neutral" style={{ fontSize: '11px', fontWeight: 600 }}>
+                  {indicator.piplArticle}
+                </span>
+              )}
+            </div>
             <p className="detail-indicator-desc">{indicator.description}</p>
           </div>
         </div>
 
-        <div className="detail-header-right">
+        <div className="detail-header-right" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <span className={`badge ${qualityBadgeClass}`} style={{ fontSize: '12px', padding: '4px 10px' }}>
+            Quality: {evidenceQuality}
+          </span>
           <StatusBadge status={status} size="large" />
         </div>
       </div>
@@ -85,7 +111,7 @@ export function EvidenceViewer({
           aria-selected={activeTab === 'evaluation'}
           aria-controls="tabpanel-evaluation"
         >
-          <span>Evaluation</span>
+          <span>Quality & TCAM</span>
         </button>
 
         <button
@@ -96,7 +122,7 @@ export function EvidenceViewer({
           aria-selected={activeTab === 'agents'}
           aria-controls="tabpanel-agents"
         >
-          <span>Agent Results (6)</span>
+          <span>Multi-Agent Consensus (5)</span>
         </button>
 
 
@@ -181,46 +207,69 @@ export function EvidenceViewer({
           </div>
         )}
 
-        {/* TAB 2: EVALUATION */}
+        {/* TAB 2: EVALUATION & QUALITY */}
         {activeTab === 'evaluation' && (
           <div id="tabpanel-evaluation" role="tabpanel" className="evidence-tabpanel">
             <div className="evaluation-card">
-              <h4 className="evaluation-heading">Statutory Rule Analysis</h4>
+              <h4 className="evaluation-heading">Evidence Quality & Statutory Assessment</h4>
               <p className="evaluation-desc">
-                Automated statutory evaluation cross-checks verbatim clauses against privacy requirements.
+                Indicator-driven RAG retrieval cross-checks verbatim clauses against PIPL statutory requirements.
               </p>
 
               <div className="evaluation-grid">
                 <div className="evaluation-metric-box">
-                  <span className="eval-metric-label">Evaluation Finding</span>
+                  <span className="eval-metric-label">Evidence Quality Category</span>
+                  <span className="eval-metric-val" style={{ fontWeight: 700 }}>
+                    {evidenceQuality}
+                  </span>
+                </div>
+
+                <div className="evaluation-metric-box">
+                  <span className="eval-metric-label">Statutory Compliance Finding</span>
                   <span className="eval-metric-val">
                     {status === 'found' ? 'Statutory Requirement Satisfied' : 'Compliance Gap Identified'}
                   </span>
                 </div>
 
                 <div className="evaluation-metric-box">
-                  <span className="eval-metric-label">Match Logic Engine</span>
+                  <span className="eval-metric-label">TCAM Complexity θ</span>
                   <span className="eval-metric-val font-mono">
-                    {matchedBy} ({anyMatches.length} keywords evaluated)
+                    {tcam ? `${tcam.complexity_score.toFixed(4)} (${tcam.evaluator_count} Agent Budget)` : 'Adaptive Calculation Active'}
                   </span>
                 </div>
 
                 <div className="evaluation-metric-box">
-                  <span className="eval-metric-label">Target Criterion</span>
-                  <span className="eval-metric-val">{indicator.description}</span>
-                </div>
-
-                <div className="evaluation-metric-box">
-                  <span className="eval-metric-label">Deterministic Confidence</span>
+                  <span className="eval-metric-label">PIPL Statutory Provision</span>
                   <span className="eval-metric-val">
-                    {status === 'found' ? '1.00 (Verbatim Text Verified)' : '0.00 (Unmatched)'}
+                    {indicator.piplArticle || 'PIPL Framework'}
                   </span>
                 </div>
               </div>
 
+              {indicator.legalRequirement && (
+                <div style={{ marginTop: '16px', padding: '12px 16px', borderRadius: '6px', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)' }}>
+                  <span className="eval-metric-label" style={{ display: 'block', marginBottom: '4px' }}>Statutory Requirement Criteria</span>
+                  <div style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    {indicator.legalRequirement}
+                  </div>
+                </div>
+              )}
+
+              {/* Missing Disclosure Elements Callout */}
+              {!isMatched && indicator.rectification && (
+                <div style={{ marginTop: '16px', padding: '12px 16px', borderRadius: '6px', background: 'var(--color-error-bg)', border: '1px solid var(--color-error-border)' }}>
+                  <span className="eval-metric-label" style={{ display: 'block', marginBottom: '4px', color: 'var(--color-error-text)' }}>
+                    Missing Statutory Disclosure Elements
+                  </span>
+                  <div style={{ fontSize: '13px', color: 'var(--color-error-text)', lineHeight: 1.5 }}>
+                    {indicator.rectification}
+                  </div>
+                </div>
+              )}
+
               {anyMatches.length > 0 && (
-                <div className="eval-matched-keywords-block">
-                  <span className="eval-metric-label">Validated Keyword Criteria</span>
+                <div className="eval-matched-keywords-block" style={{ marginTop: '16px' }}>
+                  <span className="eval-metric-label">Validated Statutory Match Terms</span>
                   <div className="matched-terms-pills" style={{ marginTop: '8px' }}>
                     {anyMatches.map((k, i) => (
                       <span key={i} className="matched-term-pill">

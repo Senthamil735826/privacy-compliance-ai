@@ -3,13 +3,16 @@ import './App.css'
 import { Sidebar } from './components/Sidebar'
 import { Topbar } from './components/Topbar'
 import { OverviewView } from './views/OverviewView'
-import { AnalyzePolicyView } from './views/AnalyzePolicyView'
 import { IndicatorExplorerView } from './views/IndicatorExplorerView'
 import { EvidenceExplorerView } from './views/EvidenceExplorerView'
 import { AgentAnalysisView } from './views/AgentAnalysisView'
 import { PolicyLibraryView } from './views/PolicyLibraryView'
 import { PolicyCompareView } from './views/PolicyCompareView'
 import { SettingsView } from './views/SettingsView'
+import { TCAMRoutingView } from './views/TCAMRoutingView'
+import { AggregationConsistencyView } from './views/AggregationConsistencyView'
+import { LegalMappingView } from './views/LegalMappingView'
+import { AuditReportsView } from './views/AuditReportsView'
 
 const LOCAL_STORAGE_KEY = 'symbolon_policy_library_v1'
 
@@ -24,9 +27,18 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#', '')
-      if (hash) setCurrentView(hash)
+      if (hash === 'analyze') {
+        setCurrentView('overview')
+        window.location.hash = '#overview'
+      } else if (hash) {
+        setCurrentView(hash)
+      }
     }
     window.addEventListener('hashchange', handleHashChange)
+    if (window.location.hash === '#analyze') {
+      setCurrentView('overview')
+      window.location.hash = '#overview'
+    }
     return () => window.removeEventListener('hashchange', handleHashChange)
   }, [])
 
@@ -51,6 +63,48 @@ export default function App() {
   // Deep-linking context between views
   const [selectedIndicatorForEvidence, setSelectedIndicatorForEvidence] = useState('B7')
   const [targetIndicatorForAgent, setTargetIndicatorForAgent] = useState(null)
+  const [loadingSample, setLoadingSample] = useState(false)
+
+  // Load canonical benchmark sample IoT policy from backend
+  async function handleLoadSample() {
+    setLoadingSample(true)
+    setError('')
+    try {
+      const res = await fetch('/api/policy/sample')
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData.detail || 'Failed to load sample policy from backend.')
+      }
+      const data = await res.json()
+      const docId = data.document_id || 'sample_smart_services_policy'
+      setAnalysis(data)
+      setDocumentId(docId)
+      setActivePolicyName(data.document?.filename || 'sample_privacy_policy.pdf')
+
+      const newEntry = {
+        id: docId,
+        name: data.document?.filename || 'sample_privacy_policy.pdf',
+        date: new Date().toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+        matched: data.compliance_summary?.matched || 35,
+        total: data.compliance_summary?.total_indicators || 40,
+        coverage: `${data.compliance_summary?.coverage || 87.5}%`,
+        analysis: data,
+      }
+
+      setLibrary((prev) => {
+        const filtered = prev.filter((p) => p.name !== newEntry.name && p.id !== docId)
+        return [newEntry, ...filtered]
+      })
+    } catch (err) {
+      setError(err.message || 'Error loading canonical sample policy.')
+    } finally {
+      setLoadingSample(false)
+    }
+  }
 
   // Save library changes to localStorage
   useEffect(() => {
@@ -76,8 +130,8 @@ export default function App() {
     return () => clearInterval(timer)
   }, [])
 
-  // File selection
-  function handleSelectFile(selectedFile) {
+  // File selection: sets selected PDF and triggers automated compliance evaluation
+  function handleSelectFile(selectedFile, autoAnalyze = true) {
     if (!selectedFile) return
     setError('')
 
@@ -93,11 +147,16 @@ export default function App() {
 
     setFile(selectedFile)
     setActivePolicyName(selectedFile.name)
+
+    if (autoAnalyze) {
+      handleAnalyze(selectedFile)
+    }
   }
 
   // Upload and execute compliance analysis
-  async function handleAnalyze() {
-    if (!file) {
+  async function handleAnalyze(fileToAnalyze) {
+    const targetFile = fileToAnalyze instanceof File ? fileToAnalyze : file
+    if (!targetFile) {
       setError('Select a privacy policy PDF before starting analysis.')
       return
     }
@@ -107,9 +166,9 @@ export default function App() {
 
     try {
       const formData = new FormData()
-      formData.append('file', file)
+      formData.append('file', targetFile)
 
-      const response = await fetch('/api/policy/upload', {
+      const response = await fetch('/api/policy/upload?enrich_tcam=true', {
         method: 'POST',
         body: formData,
       })
@@ -136,11 +195,12 @@ export default function App() {
       const docId = data.document_id || data.document?.document_id || `doc_${Date.now()}`
       setAnalysis(data)
       setDocumentId(docId)
+      setActivePolicyName(targetFile.name)
 
       // Add to policy library
       const newEntry = {
         id: docId,
-        name: file.name,
+        name: targetFile.name,
         date: new Date().toLocaleDateString(undefined, {
           month: 'short',
           day: 'numeric',
@@ -153,7 +213,7 @@ export default function App() {
       }
 
       setLibrary((prev) => {
-        const filtered = prev.filter((p) => p.name !== file.name)
+        const filtered = prev.filter((p) => p.name !== targetFile.name)
         return [newEntry, ...filtered]
       })
     } catch (err) {
@@ -220,19 +280,14 @@ export default function App() {
               analysis={analysis}
               activeDocumentName={activePolicyName}
               onNavigate={setCurrentView}
-            />
-          )}
-
-          {currentView === 'analyze' && (
-            <AnalyzePolicyView
+              onLoadSample={handleLoadSample}
+              loadingSample={loadingSample}
               file={file}
               onSelectFile={handleSelectFile}
               onAnalyze={handleAnalyze}
               loading={loading}
               error={error}
-              analysis={analysis}
-              onNavigate={setCurrentView}
-              onReset={handleResetAnalysis}
+              onResetFile={() => setFile(null)}
             />
           )}
 
@@ -258,10 +313,45 @@ export default function App() {
             />
           )}
 
+          {currentView === 'tcam' && (
+            <TCAMRoutingView
+              analysis={analysis}
+              activeDocumentName={activePolicyName}
+              onNavigate={setCurrentView}
+              onSelectIndicatorForAgent={(ind) => setTargetIndicatorForAgent(ind)}
+            />
+          )}
+
           {currentView === 'agents' && (
             <AgentAnalysisView
               targetIndicator={targetIndicatorForAgent}
               analysis={analysis}
+            />
+          )}
+
+          {currentView === 'aggregation' && (
+            <AggregationConsistencyView
+              analysis={analysis}
+              activeDocumentName={activePolicyName}
+              onNavigate={setCurrentView}
+              onSelectIndicatorForAgent={(ind) => setTargetIndicatorForAgent(ind)}
+            />
+          )}
+
+          {currentView === 'legal' && (
+            <LegalMappingView
+              analysis={analysis}
+              activeDocumentName={activePolicyName}
+              onNavigate={setCurrentView}
+              onSelectIndicatorForEvidence={(id) => setSelectedIndicatorForEvidence(id)}
+            />
+          )}
+
+          {currentView === 'reports' && (
+            <AuditReportsView
+              analysis={analysis}
+              activeDocumentName={activePolicyName}
+              onNavigate={setCurrentView}
             />
           )}
 

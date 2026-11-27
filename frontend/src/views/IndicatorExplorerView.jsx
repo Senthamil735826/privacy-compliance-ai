@@ -46,6 +46,7 @@ export function IndicatorExplorerView({
       const isMatched = result ? Boolean(result.matched) : false
       const evidence = result?.evidence || []
       const primaryCat = PRIMARY_CATEGORIES.find((p) => p.id === sec.primary)
+      const evidenceQuality = result?.evidence_quality || (hasAnalysis ? (isMatched ? 'Medium' : 'Missing') : 'Pending')
 
       return {
         ...sec,
@@ -55,6 +56,8 @@ export function IndicatorExplorerView({
         hasEvidence: evidence.length > 0,
         evidence: evidence,
         analyzed: hasAnalysis,
+        evidenceQuality,
+        tcam: result?.tcam,
       }
     })
   }, [analysisMap, hasAnalysis])
@@ -293,12 +296,14 @@ export function IndicatorExplorerView({
           <table className="symbolon-table">
             <thead>
               <tr>
-                <th style={{ width: '85px' }}>ID</th>
-                <th style={{ minWidth: '220px' }}>Indicator Name</th>
-                <th style={{ minWidth: '180px' }}>Primary Category</th>
-                <th style={{ width: '130px' }}>Status</th>
-                <th style={{ width: '130px' }}>Evidence</th>
-                <th style={{ width: '100px', textAlign: 'right' }}>Action</th>
+                <th style={{ width: '70px' }}>ID</th>
+                <th style={{ minWidth: '200px' }}>Indicator Name</th>
+                <th style={{ minWidth: '150px' }}>Primary Category</th>
+                <th style={{ width: '120px' }}>PIPL Article</th>
+                <th style={{ width: '110px' }}>Status</th>
+                <th style={{ width: '110px' }}>Quality</th>
+                <th style={{ width: '100px' }}>Evidence</th>
+                <th style={{ width: '90px', textAlign: 'right' }}>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -346,6 +351,11 @@ export function IndicatorExplorerView({
                         </span>
                       </td>
                       <td>
+                        <span className="badge badge--neutral" style={{ fontSize: '11px', fontWeight: 600 }}>
+                          {indicator.piplArticle || 'PIPL Art. 17'}
+                        </span>
+                      </td>
+                      <td>
                         {hasAnalysis ? (
                           indicator.matched ? (
                             <StatusBadge status="detected" label="Detected" size="small" />
@@ -357,6 +367,24 @@ export function IndicatorExplorerView({
                             Pending Audit
                           </span>
                         )}
+                      </td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            indicator.evidenceQuality === 'Strong'
+                              ? 'badge--success'
+                              : indicator.evidenceQuality === 'Medium'
+                              ? 'badge--neutral'
+                              : indicator.evidenceQuality === 'Weak'
+                              ? 'badge--warning'
+                              : indicator.evidenceQuality === 'Missing'
+                              ? 'badge--error'
+                              : 'badge--neutral'
+                          }`}
+                          style={{ fontSize: '11px' }}
+                        >
+                          {indicator.evidenceQuality}
+                        </span>
                       </td>
                       <td>
                         {indicator.hasEvidence ? (
@@ -495,10 +523,10 @@ export function IndicatorExplorerView({
             </div>
 
             {/* Detail Panel Actions Footer */}
-            <div className="detail-panel-footer">
+            <div className="detail-panel-footer" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <button
                 type="button"
-                className="btn btn--secondary"
+                className="btn btn--secondary btn--sm"
                 onClick={() => {
                   if (onSelectIndicatorForEvidence) {
                     onSelectIndicatorForEvidence(activeIndicator.id)
@@ -506,13 +534,23 @@ export function IndicatorExplorerView({
                   onNavigate('evidence')
                 }}
               >
-                <Search size={15} />
-                <span>Open in Evidence Explorer</span>
+                <Search size={14} />
+                <span>Evidence</span>
               </button>
 
               <button
                 type="button"
-                className="btn btn--primary"
+                className="btn btn--secondary btn--sm"
+                onClick={() => {
+                  onNavigate('tcam')
+                }}
+              >
+                <span>TCAM Matrix</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
                 onClick={() => {
                   if (onSelectIndicatorForAgent) {
                     onSelectIndicatorForAgent(activeIndicator)
@@ -520,8 +558,8 @@ export function IndicatorExplorerView({
                   onNavigate('agents')
                 }}
               >
-                <Sparkles size={15} />
-                <span>Verify with Multi-Agent Pool</span>
+                <Sparkles size={14} />
+                <span>Audit Agents</span>
               </button>
             </div>
           </div>

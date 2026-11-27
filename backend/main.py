@@ -26,6 +26,9 @@ from ingestion.pdf_parser import extract_text_from_pdf
 from ingestion.cleaner import clean_text
 from ingestion.chunker import create_chunks
 from indicators.indicator_engine import IndicatorEngine
+from agents.tcam_metrics import compute_automated_tcam_metrics
+from agents.tcam_router import TCAMRouter
+import re
 
 
 # =========================================================
@@ -34,6 +37,110 @@ from indicators.indicator_engine import IndicatorEngine
 
 engine = IndicatorEngine()
 semantic_search = SemanticSearchService()
+_tcam_router = TCAMRouter()
+
+
+def extract_policy_metadata(indicators: list, filename: str, cleaned_text: str = "") -> dict:
+    """Extract key document metadata from evidence passages and document text where available."""
+    meta = {
+        "policy_name": filename,
+        "organization": "Unknown Organization",
+        "version": "Not Specified",
+        "effective_date": "Not Specified",
+        "last_updated": "Not Specified",
+    }
+    for ind in indicators:
+        if not ind.get("matched") or not ind.get("evidence"):
+            continue
+        ev = ind["evidence"][0].get("text", "")
+        ind_id = ind.get("id")
+        if ind_id == "B1" and meta["policy_name"] == filename:
+            m = re.search(r"(?:privacy policy name|document title|policy name)[:\s]+([^.\n\r]+)", ev, re.IGNORECASE)
+            if m:
+                meta["policy_name"] = m.group(1).strip()
+        elif ind_id == "B5" and meta["organization"] == "Unknown Organization":
+            m = re.search(r"(?:data controller|company|organization|entity)[:\s]+([^.\n\r]+)", ev, re.IGNORECASE)
+            if m:
+                meta["organization"] = m.group(1).strip()
+        elif ind_id == "B2" and meta["version"] == "Not Specified":
+            m = re.search(r"(?:version(?:\s*number)?|v)[:\s]+([0-9a-zA-Z._-]+)", ev, re.IGNORECASE)
+            if m:
+                meta["version"] = m.group(1).strip()
+        elif ind_id == "B3" and meta["effective_date"] == "Not Specified":
+            m = re.search(r"(?:effective date|effective from)[:\s]+([^.\n\r]+)", ev, re.IGNORECASE)
+            if m:
+                meta["effective_date"] = m.group(1).strip()
+        elif ind_id == "B4" and meta["last_updated"] == "Not Specified":
+            m = re.search(r"(?:last updated|update date|revision date)[:\s]+([^.\n\r]+)", ev, re.IGNORECASE)
+            if m:
+                meta["last_updated"] = m.group(1).strip()
+
+    # If not found in indicator evidence, inspect policy preamble text
+    if cleaned_text:
+        preamble = cleaned_text[:2500]
+        if meta["organization"] == "Unknown Organization":
+            m = re.search(r"(?:data controller|company|organization|entity)[:\s]+([^\n\r.]+)", preamble, re.IGNORECASE)
+            if m:
+                meta["organization"] = m.group(1).strip()
+        if meta["version"] == "Not Specified":
+            m = re.search(r"(?:policy\s*version|version(?:\s*number)?|v)[:\s]+([0-9a-zA-Z._-]+)", preamble, re.IGNORECASE)
+            if m:
+                meta["version"] = m.group(1).strip()
+        if meta["effective_date"] == "Not Specified":
+            m = re.search(r"(?:effective(?:\s*date)?|effective\s*from)[:\s]+([^\n\r.]+)", preamble, re.IGNORECASE)
+            if m:
+                meta["effective_date"] = m.group(1).strip()
+        if meta["last_updated"] == "Not Specified":
+            m = re.search(r"(?:last\s*updated|revision\s*date)[:\s]+([^\n\r.]+)", preamble, re.IGNORECASE)
+            if m:
+                meta["last_updated"] = m.group(1).strip()
+
+    return meta
+
+
+def enrich_analysis_with_tcam(indicators: list, chunks: list, filename: str, cleaned_text: str = "") -> tuple[dict, dict, dict]:
+    """Calculate benchmark-calibrated TCAM metrics and evidence quality for all indicators."""
+    meta = extract_policy_metadata(indicators, filename, cleaned_text)
+    quality_counts = {"Strong": 0, "Medium": 0, "Weak": 0, "Missing": 0}
+    budget_counts = {"1": 0, "3": 0, "5": 0}
+
+    total_doc_chunks = len(chunks) if chunks else 10
+
+    for ind in indicators:
+        ev_text = ind["evidence"][0]["text"] if ind.get("evidence") else ""
+        metrics = compute_automated_tcam_metrics(
+            indicator_id=ind["id"],
+            indicator_description=ind["name"],
+            primary_indicator_id=ind.get("primary", "A1"),
+            evidence_text=ev_text,
+            retrieved_chunks=None,
+            total_document_chunks=total_doc_chunks,
+        )
+        tcam_res = _tcam_router.route(
+            primary_indicator_id=ind.get("primary", "A1"),
+            inherent_difficulty=metrics.inherent_difficulty,
+            evidence_recall=metrics.evidence_recall,
+            evidence_dispersion=metrics.evidence_dispersion,
+            semantic_ambiguity=metrics.semantic_ambiguity,
+            explanation=metrics.to_dict(),
+            referenced_chunks=metrics.referenced_chunks,
+        )
+
+        if not ind.get("matched") or not ev_text:
+            quality = "Missing"
+        elif metrics.evidence_recall >= 0.70 and metrics.semantic_ambiguity <= 0.35:
+            quality = "Strong"
+        elif metrics.evidence_recall >= 0.40:
+            quality = "Medium"
+        else:
+            quality = "Weak"
+
+        ind["tcam"] = tcam_res.to_dict()
+        ind["evidence_quality"] = quality
+        quality_counts[quality] += 1
+        budget_counts[str(tcam_res.evaluator_count)] += 1
+
+    return meta, quality_counts, budget_counts
 
 
 # =========================================================
@@ -98,7 +205,10 @@ def health_check():
 # =========================================================
 
 @app.post("/api/policy/upload")
-async def upload_policy(file: UploadFile = File(...)):
+async def upload_policy(
+    file: UploadFile = File(...),
+    enrich_tcam: bool = False
+):
 
     # STEP 1: Validate uploaded file
     if not file.filename or not file.filename.lower().endswith(".pdf"):
@@ -206,32 +316,59 @@ async def upload_policy(file: UploadFile = File(...)):
         print(matched_indicators)
         print("=" * 60 + "\n")
 
-        # STEP 10: Return analysis results
+        # STEP 10: Return analysis results (strictly conforming to API contract)
+        if enrich_tcam:
+            policy_meta, quality_counts, budget_counts = enrich_analysis_with_tcam(
+                analysis["results"],
+                chunks,
+                file.filename,
+                cleaned_text
+            )
+            return {
+                "status": "success",
+                "document_id": document_id,
+                "indexed_chunks": indexed_chunks,
+                "document": {
+                    "document_id": document_id,
+                    "filename": file.filename,
+                    "total_pages": result.get("total_pages", 0),
+                    "total_characters": len(cleaned_text),
+                    "total_chunks": len(chunks),
+                    "indexed_chunks": indexed_chunks,
+                    "metadata": policy_meta,
+                },
+                "compliance_summary": {
+                    "total_indicators": analysis["total_indicators"],
+                    "matched": analysis["found"],
+                    "not_matched": analysis["not_found"],
+                    "coverage": analysis["coverage"],
+                    "quality_distribution": quality_counts,
+                    "tcam_budget_distribution": budget_counts,
+                },
+                "indicators": analysis["results"],
+                "chunks": chunks,
+            }
+
         return {
             "status": "success",
-
             "document_id": document_id,
             "indexed_chunks": indexed_chunks,
-
             "document": {
                 "document_id": document_id,
                 "filename": file.filename,
                 "total_pages": result.get("total_pages", 0),
                 "total_characters": len(cleaned_text),
                 "total_chunks": len(chunks),
-                "indexed_chunks": indexed_chunks
+                "indexed_chunks": indexed_chunks,
             },
-
             "compliance_summary": {
                 "total_indicators": analysis["total_indicators"],
                 "matched": analysis["found"],
                 "not_matched": analysis["not_found"],
-                "coverage": analysis["coverage"]
+                "coverage": analysis["coverage"],
             },
-
             "indicators": analysis["results"],
-
-            "chunks": chunks
+            "chunks": chunks,
         }
 
     except HTTPException:
@@ -253,6 +390,70 @@ async def upload_policy(file: UploadFile = File(...)):
             Path(temp_file_path).unlink(missing_ok=True)
 
         await file.close()
+
+
+@app.get("/api/policy/sample")
+def get_sample_policy():
+    """Load, index, and analyze the canonical sample IoT privacy policy."""
+    sample_pdf_path = _PROJECT_ROOT / "dataset" / "sample_privacy_policy.pdf"
+    if not sample_pdf_path.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Sample privacy policy PDF not found in dataset directory."
+        )
+
+    try:
+        result = extract_text_from_pdf(str(sample_pdf_path))
+        extracted_text = result.get("text", "")
+        cleaned_text = clean_text(extracted_text)
+        chunks = create_chunks(cleaned_text, chunk_size=200, overlap=30)
+        document_id = "sample_smart_services_policy"
+
+        indexed_chunks = 0
+        if chunks:
+            try:
+                indexed_chunks = semantic_search.index_document(document_id, chunks)
+            except Exception as index_err:
+                print("Sample semantic indexing warning:", repr(index_err))
+
+        analysis = engine.analyze_policy(cleaned_text)
+        policy_meta, quality_counts, budget_counts = enrich_analysis_with_tcam(
+            analysis["results"],
+            chunks,
+            "sample_privacy_policy.pdf",
+            cleaned_text
+        )
+
+        return {
+            "status": "success",
+            "document_id": document_id,
+            "indexed_chunks": indexed_chunks,
+            "document": {
+                "document_id": document_id,
+                "filename": "sample_privacy_policy.pdf",
+                "total_pages": result.get("total_pages", 0),
+                "total_characters": len(cleaned_text),
+                "total_chunks": len(chunks),
+                "indexed_chunks": indexed_chunks,
+                "metadata": policy_meta,
+            },
+            "compliance_summary": {
+                "total_indicators": analysis["total_indicators"],
+                "matched": analysis["found"],
+                "not_matched": analysis["not_found"],
+                "coverage": analysis["coverage"],
+                "quality_distribution": quality_counts,
+                "tcam_budget_distribution": budget_counts,
+            },
+            "indicators": analysis["results"],
+            "chunks": chunks,
+        }
+    except Exception as exc:
+        print("Sample policy load error:", repr(exc))
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to load sample policy: {exc}"
+        ) from exc
 
 
 # =========================================================

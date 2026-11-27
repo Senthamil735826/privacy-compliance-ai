@@ -45,10 +45,10 @@ export function PolicyLibraryView({
           <button
             type="button"
             className="btn btn--primary"
-            onClick={() => onNavigate('analyze')}
+            onClick={() => onNavigate('overview')}
           >
             <UploadCloud size={16} />
-            <span>Upload New Policy</span>
+            <span>Load New Policy</span>
           </button>
         </div>
       </div>
@@ -85,10 +85,10 @@ export function PolicyLibraryView({
             <button
               type="button"
               className="btn btn--primary"
-              onClick={() => onNavigate('analyze')}
+              onClick={() => onNavigate('overview')}
             >
               <UploadCloud size={16} />
-              <span>Analyze Your First Policy</span>
+              <span>Load Policy Document</span>
             </button>
           </div>
         </div>

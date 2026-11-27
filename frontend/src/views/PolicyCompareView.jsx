@@ -110,10 +110,10 @@ export function PolicyCompareView({
             <button
               type="button"
               className="btn btn--primary"
-              onClick={() => onNavigate('analyze')}
+              onClick={() => onNavigate('overview')}
             >
               <UploadCloud size={16} />
-              <span>Upload Second Policy for Comparison</span>
+              <span>Load Policy for Comparison</span>
             </button>
           </div>
         </div>

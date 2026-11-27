@@ -174,14 +174,14 @@ export function EvidenceExplorerView({
           <FileText size={42} className="state-empty-icon" />
           <h3 className="explorer-state-title">Select an analyzed privacy policy to explore its evidence.</h3>
           <p className="explorer-state-desc">
-            Upload a policy in the Analyze Policy workspace or select an existing policy from your library.
+            Load a policy document from the Overview workspace or select an existing policy from your library.
           </p>
           <button
             type="button"
             className="btn btn--primary"
-            onClick={() => onNavigate && onNavigate('analyze')}
+            onClick={() => onNavigate && onNavigate('overview')}
           >
-            Go to Analyze Policy
+            Go to Policy Overview
           </button>
         </div>
       ) : (
