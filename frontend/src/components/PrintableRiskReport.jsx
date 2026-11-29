@@ -1,3 +1,5 @@
+import { buildProfileRows } from '../data/privacyRiskReportBuilder'
+
 function getRiskBadgeStyle(level) {
   if (level === 'High') {
     return {
@@ -26,13 +28,7 @@ export function PrintableRiskReport({ reportData, className = '' }) {
   const { auditName, auditDate, profile, estimatedRisk, riskFindings, conclusion, disclaimer } =
     reportData
 
-  const profileRows = [
-    { label: 'Company Name', value: profile.companyName },
-    { label: 'App Name', value: profile.appName },
-    { label: 'Document Name', value: profile.documentName },
-    { label: 'Policy Date', value: profile.policyDate },
-    { label: 'Version', value: profile.version },
-  ].filter((row) => Boolean(row.value))
+  const profileRows = buildProfileRows(profile)
 
   return (
     <article className={`privacy-risk-report-sheet ${className}`.trim()}>
@@ -64,7 +60,7 @@ export function PrintableRiskReport({ reportData, className = '' }) {
           </dl>
         ) : (
           <p className="report-sheet-muted">
-            No company name, app name, document title, policy date, or version details were found in the submitted material.
+            No app name, document title, policy date, or version details were found in the submitted material.
           </p>
         )}
       </section>

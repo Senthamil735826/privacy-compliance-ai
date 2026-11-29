@@ -333,3 +333,58 @@ def test_agents_evaluate_endpoint(client):
         assert "routing_decision" in explanation
 
 
+# ============================================================================
+# 5. APP NAME PRESERVATION (NO POLICY-TEXT GUESSING)
+# ============================================================================
+
+def test_app_name_preserved_exact_and_never_guessed(client):
+    from unittest.mock import patch
+
+    pdf_bytes = create_minimal_pdf_bytes(
+        "Data Controller: Acme Privacy Holdings Pvt. Ltd.\n"
+        "App Name: GuessedFromPolicy\n"
+        "We retain data only as needed."
+    )
+
+    with patch("backend.main.persist_audit_response", side_effect=lambda payload, **_: payload):
+        # 1. Text audit stores exact user-entered app_name without altering or guessing
+        res_text = client.post(
+            "/api/policy/analyze-text?enrich_tcam=true",
+            json={
+                "text": "Data Controller: Acme Holdings\nApp Name: GuessedTextApp\nWe retain data.",
+                "filename": "Custom Audit",
+                "app_name": "MyExactApp v2",
+            },
+        )
+        assert res_text.status_code == 200
+        meta_text = res_text.json()["document"]["metadata"]
+        assert meta_text["app_name"] == "MyExactApp v2"
+
+        # 2. PDF upload stores exact user-entered app_name
+        res_upload = client.post(
+            "/api/policy/upload?enrich_tcam=true",
+            files={"file": ("policy.pdf", io.BytesIO(pdf_bytes), "application/pdf")},
+            data={"app_name": "UserEnteredPDFApp"},
+        )
+        assert res_upload.status_code == 200
+        assert res_upload.json()["document"]["metadata"]["app_name"] == "UserEnteredPDFApp"
+
+        # 3. Document upload (.txt) stores exact user-entered app_name
+        res_doc = client.post(
+            "/api/policy/upload-document?enrich_tcam=true",
+            files={"file": ("policy.txt", io.BytesIO(b"App Name: WrongGuess\nWe collect email."), "text/plain")},
+            data={"app_name": "UserDocApp"},
+        )
+        assert res_doc.status_code == 200
+        assert res_doc.json()["document"]["metadata"]["app_name"] == "UserDocApp"
+
+        # 4. Omitted app_name stays None and is never guessed from policy text
+        res_omitted = client.post(
+            "/api/policy/upload?enrich_tcam=true",
+            files={"file": ("policy.pdf", io.BytesIO(pdf_bytes), "application/pdf")},
+        )
+        assert res_omitted.status_code == 200
+        assert res_omitted.json()["document"]["metadata"]["app_name"] is None
+
+
+

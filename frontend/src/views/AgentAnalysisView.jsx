@@ -34,6 +34,9 @@ function extractEvidenceString(item) {
 export function AgentAnalysisView({
   targetIndicator,
   analysis,
+  activeDocumentName = '',
+  activeAppName = '',
+  auditLoading = false,
 }) {
   const [providerStatus, setProviderStatus] = useState(null)
   const [loadingStatus, setLoadingStatus] = useState(true)
@@ -279,6 +282,103 @@ export function AgentAnalysisView({
   const readyCount = Object.values(providers).filter((p) => p.status === 'READY').length
   const totalCount = Object.keys(providers).length
 
+  // Real audit pipeline status derived strictly from the active policy state
+  const selectedPolicyName =
+    activeDocumentName || analysis?.document?.filename || ''
+  const cleanAppName =
+    typeof activeAppName === 'string' && activeAppName.trim() ? activeAppName.trim() : ''
+  const hasAnalysisData = Boolean(analysis && analysis.document)
+  const hasPreparedText = Boolean(
+    hasAnalysisData &&
+      ((analysis.document.total_characters ?? 0) > 0 ||
+        (analysis.document.total_chunks ?? 0) > 0 ||
+        (Array.isArray(analysis.chunks) && analysis.chunks.length > 0))
+  )
+  const hasTopicChecks = Boolean(
+    hasAnalysisData &&
+      Array.isArray(analysis.indicators) &&
+      analysis.indicators.length > 0
+  )
+  const matchedPassageCount = hasTopicChecks
+    ? analysis.indicators.filter((ind) => ind.matched).length
+    : 0
+  const hasPassagesReviewed = Boolean(
+    hasTopicChecks &&
+      analysis.indicators.some(
+        (ind) => Boolean(ind.evidence_quality) || Array.isArray(ind.evidence)
+      )
+  )
+  const hasReportSummary = Boolean(
+    hasTopicChecks &&
+      analysis.compliance_summary &&
+      analysis.compliance_summary.coverage !== undefined &&
+      analysis.compliance_summary.coverage !== null
+  )
+
+  const pipelineSteps = [
+    {
+      number: 1,
+      title: 'Policy received',
+      description: selectedPolicyName
+        ? 'Loaded for review.'
+        : 'Waiting for a file or pasted text.',
+      status: auditLoading || hasAnalysisData || selectedPolicyName ? 'complete' : 'pending',
+    },
+    {
+      number: 2,
+      title: 'Text prepared',
+      description: 'Cleaned and divided into readable sections.',
+      status: auditLoading
+        ? 'in_progress'
+        : hasPreparedText
+        ? 'complete'
+        : 'pending',
+    },
+    {
+      number: 3,
+      title: 'Privacy topics checked',
+      description: hasTopicChecks
+        ? `${analysis.indicators.length} privacy topics reviewed.`
+        : 'Checks the policy across key privacy topics.',
+      status:
+        !auditLoading && hasTopicChecks
+          ? 'complete'
+          : 'pending',
+    },
+    {
+      number: 4,
+      title: 'Supporting passages reviewed',
+      description:
+        evaluating
+          ? 'Reviewing selected passage now.'
+          : !auditLoading && hasPassagesReviewed
+          ? matchedPassageCount > 0
+            ? `Found matching quotes for ${matchedPassageCount} topics.`
+            : 'Checked policy text; no matching quotes found.'
+          : 'Looks for clear quotes supporting each topic.',
+      status: evaluating
+        ? 'in_progress'
+        : !auditLoading && hasPassagesReviewed
+        ? 'complete'
+        : 'pending',
+    },
+    {
+      number: 5,
+      title: 'Findings and report prepared',
+      description: 'Builds the audit summary and downloadable report.',
+      status:
+        !auditLoading && !evaluating && hasReportSummary
+          ? 'complete'
+          : 'pending',
+    },
+  ]
+
+  const getPipelineStatusLabel = (status) => {
+    if (status === 'complete') return 'Complete'
+    if (status === 'in_progress') return 'In Progress'
+    return 'Pending'
+  }
+
   return (
     <div className="view-container">
       {/* Page Header */}
@@ -292,6 +392,58 @@ export function AgentAnalysisView({
           </p>
         </div>
       </div>
+
+      {/* Compact Audit Pipeline Section */}
+      <section className="card audit-pipeline-card" aria-labelledby="audit-pipeline-heading">
+        <div className="audit-pipeline-header">
+          <div>
+            <h2 id="audit-pipeline-heading" className="audit-pipeline-title">
+              Audit Pipeline — How this audit works
+            </h2>
+            <p className="audit-pipeline-subtitle">
+              Step-by-step progress based on the currently selected privacy policy.
+            </p>
+          </div>
+          <div className="audit-pipeline-policy-pill">
+            <FileText size={13} aria-hidden="true" />
+            <span>
+              {selectedPolicyName
+                ? cleanAppName
+                  ? `${cleanAppName} • ${selectedPolicyName}`
+                  : selectedPolicyName
+                : 'No policy selected'}
+            </span>
+          </div>
+        </div>
+
+        <ol className="audit-pipeline-steps">
+          {pipelineSteps.map((step) => (
+            <li
+              key={step.number}
+              className={`audit-pipeline-step audit-pipeline-step--${step.status}`}
+            >
+              <div className="audit-pipeline-step-top">
+                <span className="audit-pipeline-step-num" aria-hidden="true">
+                  {step.status === 'complete' ? (
+                    <CheckCircle2 size={15} />
+                  ) : step.status === 'in_progress' ? (
+                    <Loader2 size={15} className="spin-animation" />
+                  ) : (
+                    <span>{step.number}</span>
+                  )}
+                </span>
+                <span className={`audit-pipeline-status-pill audit-pipeline-status--${step.status}`}>
+                  {getPipelineStatusLabel(step.status)}
+                </span>
+              </div>
+              <div className="audit-pipeline-step-title">
+                {step.number}. {step.title}
+              </div>
+              <p className="audit-pipeline-step-desc">{step.description}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
 
       {/* Provider Audit & Operational Overview Banner */}
       <div className="provider-audit-banner">

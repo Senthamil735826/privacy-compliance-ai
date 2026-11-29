@@ -161,11 +161,17 @@ export default function App() {
     }
   }
 
-  // Upload and execute compliance analysis (optionally with additional pasted text)
-  async function handleAnalyze(fileToAnalyze, additionalText = '') {
+  // Upload and execute compliance analysis (requires appName; optionally includes pasted text)
+  async function handleAnalyze(fileToAnalyze, additionalText = '', appName = '') {
     const targetFile = fileToAnalyze instanceof File ? fileToAnalyze : file
     if (!targetFile) {
       setError('Select a privacy policy file before starting analysis.')
+      return
+    }
+
+    const cleanAppName = typeof appName === 'string' ? appName.trim() : ''
+    if (!cleanAppName) {
+      setError('Please enter an app name before starting the audit.')
       return
     }
 
@@ -185,6 +191,7 @@ export default function App() {
       if (cleanAdditional) {
         formData.append('additional_text', additionalText)
       }
+      formData.append('app_name', cleanAppName)
 
       const isPdf = targetFile.name.toLowerCase().endsWith('.pdf')
       const endpoint =
@@ -217,6 +224,9 @@ export default function App() {
       }
 
       const docId = data.document_id || data.document?.document_id || `doc_${Date.now()}`
+      if (data.document?.metadata) {
+        data.document.metadata.app_name = cleanAppName
+      }
       setAnalysis(data)
       setDocumentId(docId)
       setActivePolicyName(targetFile.name)
@@ -227,6 +237,7 @@ export default function App() {
       const newEntry = {
         id: docId,
         name: targetFile.name,
+        appName: cleanAppName,
         sourceType,
         auditedAt: new Date().toISOString(),
         date: new Date().toLocaleDateString(undefined, {
@@ -260,11 +271,16 @@ export default function App() {
     }
   }
 
-  // Execute compliance analysis on pasted policy text
-  async function handleAnalyzeText(pastedText, customAuditName = '') {
+  // Execute compliance analysis on pasted policy text (requires appName)
+  async function handleAnalyzeText(pastedText, customAuditName = '', appName = '') {
     const trimmed = (pastedText || '').trim()
     if (!trimmed) {
       setError('Please paste privacy policy text before starting the audit.')
+      return
+    }
+    const cleanAppName = typeof appName === 'string' ? appName.trim() : ''
+    if (!cleanAppName) {
+      setError('Please enter an app name before starting the audit.')
       return
     }
     const wordCount = trimmed.split(/\s+/).length
@@ -272,7 +288,7 @@ export default function App() {
       setError('Pasted text exceeds the 10,000-word limit. Please shorten it to 10,000 words or fewer.')
       return
     }
-    const cleanAuditName = (customAuditName || '').trim() || 'Pasted Policy Text'
+    const cleanAuditName = (customAuditName || '').trim() || cleanAppName
 
     setLoading(true)
     setError('')
@@ -284,6 +300,7 @@ export default function App() {
         body: JSON.stringify({
           text: pastedText,
           filename: cleanAuditName,
+          app_name: cleanAppName,
         }),
       })
 
@@ -307,6 +324,9 @@ export default function App() {
       }
 
       const docId = data.document_id || data.document?.document_id || `doc_${Date.now()}`
+      if (data.document?.metadata) {
+        data.document.metadata.app_name = cleanAppName
+      }
       setFile(null)
       setAnalysis(data)
       setDocumentId(docId)
@@ -315,6 +335,7 @@ export default function App() {
       const newEntry = {
         id: docId,
         name: cleanAuditName,
+        appName: cleanAppName,
         sourceType: 'text',
         auditedAt: new Date().toISOString(),
         date: new Date().toLocaleDateString(undefined, {
@@ -505,6 +526,13 @@ export default function App() {
             <AgentAnalysisView
               targetIndicator={targetIndicatorForAgent}
               analysis={analysis}
+              activeDocumentName={activePolicyName}
+              activeAppName={
+                library.find((entry) => entry.id === documentId)?.appName ||
+                analysis?.document?.metadata?.app_name ||
+                ''
+              }
+              auditLoading={loading}
             />
           )}
 

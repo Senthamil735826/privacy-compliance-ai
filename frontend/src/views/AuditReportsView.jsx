@@ -315,9 +315,9 @@ export function AuditReportsView({
               <h2 style={{ margin: 0, fontSize: '22px', fontWeight: 800 }}>
                 {riskReportData?.auditName || activeDocumentName || 'Privacy Policy Audit'}
               </h2>
-              {riskReportData?.profile?.companyName && (
-                <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  Organization: <strong>{riskReportData.profile.companyName}</strong>
+              {riskReportData?.profile?.appName && (
+                <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                  App Name: <strong>{riskReportData.profile.appName}</strong>
                 </div>
               )}
             </div>

@@ -598,29 +598,52 @@ def test_api_contract_upload_endpoint():
     data = response.json()
 
     # Exact Top-Level Keys
-    assert set(data.keys()) == {
-        "status",
-        "document_id",
-        "indexed_chunks",
-        "document",
-        "compliance_summary",
-        "indicators",
-        "chunks",
-    }
+    assert set(data.keys()) in [
+        {
+            "status",
+            "document_id",
+            "indexed_chunks",
+            "document",
+            "compliance_summary",
+            "indicators",
+            "chunks",
+        },
+        {
+            "status",
+            "document_id",
+            "indexed_chunks",
+            "document",
+            "compliance_summary",
+            "indicators",
+            "chunks",
+            "persistence",
+        },
+    ]
     assert data["status"] == "success"
     assert isinstance(data["document_id"], str) and data["document_id"]
     assert isinstance(data["indexed_chunks"], int) and data["indexed_chunks"] >= 0
 
     # Document Section Schema
     doc = data["document"]
-    assert set(doc.keys()) == {
-        "document_id",
-        "indexed_chunks",
-        "filename",
-        "total_pages",
-        "total_characters",
-        "total_chunks",
-    }
+    assert set(doc.keys()) in [
+        {
+            "document_id",
+            "indexed_chunks",
+            "filename",
+            "total_pages",
+            "total_characters",
+            "total_chunks",
+        },
+        {
+            "document_id",
+            "indexed_chunks",
+            "filename",
+            "total_pages",
+            "total_characters",
+            "total_chunks",
+            "metadata",
+        },
+    ]
     assert isinstance(doc["filename"], str)
     assert isinstance(doc["total_pages"], int)
     assert isinstance(doc["total_characters"], int)

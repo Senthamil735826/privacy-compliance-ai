@@ -10,6 +10,8 @@ import {
   ExternalLink,
   Search,
   Sparkles,
+  ShieldCheck,
+  Cpu,
 } from 'lucide-react'
 import {
   SECONDARY_INDICATORS,
@@ -134,22 +136,6 @@ export function TCAMRoutingView({
           </div>
         )}
       </div>
-
-      {/* Compact Collapsible "About this project" Section */}
-      <details className="tcam-how-it-works card" style={{ marginBottom: '20px' }}>
-        <summary className="tcam-how-it-works-summary">
-          <div className="tcam-how-it-works-title">
-            <Info size={16} style={{ color: 'var(--accent-primary)' }} />
-            <span>About this project</span>
-          </div>
-          <span className="tcam-how-it-works-toggle">Overview</span>
-        </summary>
-        <div className="tcam-how-it-works-body">
-          <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
-            This app checks a mobile app’s privacy policy. It shows what personal information the app collects, how it uses or shares it, and what information may be unclear or missing.
-          </p>
-        </div>
-      </details>
 
       {/* Plain-Language Summary Overview */}
       <div className="stat-grid" style={{ marginBottom: '24px' }}>
@@ -407,69 +393,144 @@ export function TCAMRoutingView({
         </div>
       )}
 
-      {/* Collapsed Technical Details Section for Project Demonstration */}
-      <details className="tcam-how-it-works card" style={{ marginTop: '24px' }}>
-        <summary className="tcam-how-it-works-summary">
-          <div className="tcam-how-it-works-title">
-            <Sliders size={16} style={{ color: 'var(--accent-primary)' }} />
-            <span>Technical details</span>
+      {/* ====================================================================
+          TCAM SIMULATOR & ABOUT THIS PROJECT SECTION
+          ==================================================================== */}
+      <div className="tcam-simulator-wrapper" style={{ marginTop: '28px' }}>
+        {/* Compact Collapsible "About this project" Section */}
+        <details className="tcam-about-card card" style={{ marginBottom: '16px' }}>
+          <summary className="tcam-about-summary">
+            <div className="tcam-about-title">
+              <Info size={16} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+              <span style={{ fontWeight: 600 }}>About this project</span>
+              <span className="badge badge--neutral tcam-about-badge">
+                Mobile IoT Privacy &amp; TCAM
+              </span>
+            </div>
+            <span className="tcam-about-toggle">How it works</span>
+          </summary>
+          <div className="tcam-about-body">
+            <div className="tcam-about-grid">
+              {/* Pillar 1: Purpose & Evidence Grounding */}
+              <div className="tcam-about-col">
+                <div className="tcam-about-col-header">
+                  <ShieldCheck size={15} style={{ color: 'var(--color-success)', flexShrink: 0 }} />
+                  <span style={{ fontWeight: 600, fontSize: '13px' }}>Compliance Gaps &amp; Policy Evidence</span>
+                </div>
+                <p className="tcam-about-p">
+                  This application checks mobile IoT privacy policies for statutory compliance gaps across essential privacy disclosures. To ensure rigorous, verifiable audits, findings are directly grounded in extracted policy evidence clauses rather than ungrounded assumptions.
+                </p>
+              </div>
+
+              {/* Pillar 2: TCAM Complexity Estimation */}
+              <div className="tcam-about-col">
+                <div className="tcam-about-col-header">
+                  <GitBranch size={15} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+                  <span style={{ fontWeight: 600, fontSize: '13px' }}>Task Complexity Assessment (TCAM)</span>
+                </div>
+                <p className="tcam-about-p" style={{ marginBottom: '8px' }}>
+                  The Task Complexity Assessment Model evaluates four empirical dimensions for each privacy indicator:
+                </p>
+                <div className="tcam-dim-grid">
+                  <div className="tcam-dim-item">
+                    <span className="tcam-dim-key">H</span>
+                    <div>
+                      <span className="tcam-dim-name">Inherent Difficulty:</span>
+                      <span className="tcam-dim-desc"> Baseline legal &amp; technical complexity of the requirement.</span>
+                    </div>
+                  </div>
+                  <div className="tcam-dim-item">
+                    <span className="tcam-dim-key">R</span>
+                    <div>
+                      <span className="tcam-dim-name">Evidence Recall:</span>
+                      <span className="tcam-dim-desc"> Completeness of retrieved evidence text from the policy.</span>
+                    </div>
+                  </div>
+                  <div className="tcam-dim-item">
+                    <span className="tcam-dim-key">D</span>
+                    <div>
+                      <span className="tcam-dim-name">Dispersion:</span>
+                      <span className="tcam-dim-desc"> Spatial spread of relevant evidence across document chunks.</span>
+                    </div>
+                  </div>
+                  <div className="tcam-dim-item">
+                    <span className="tcam-dim-key">A</span>
+                    <div>
+                      <span className="tcam-dim-name">Semantic Ambiguity:</span>
+                      <span className="tcam-dim-desc"> Vague, conditional, or hedging terminology in disclosures.</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Pillar 3: Adaptive Agent Routing */}
+              <div className="tcam-about-col tcam-about-col--full">
+                <div className="tcam-about-col-header">
+                  <Cpu size={15} style={{ color: 'var(--color-warning)', flexShrink: 0 }} />
+                  <span style={{ fontWeight: 600, fontSize: '13px' }}>Adaptive Evaluator Agent Routing</span>
+                </div>
+                <p className="tcam-about-p">
+                  TCAM synthesizes these dimensions into a task complexity score (θ). Audits are dynamically routed to 1, 3, or 5 evaluator agents based on complexity thresholds:
+                </p>
+                <div className="tcam-routing-cards">
+                  <div className="tcam-routing-card tcam-routing-card--low">
+                    <div className="tcam-routing-agent">1 Evaluator Agent</div>
+                    <div className="tcam-routing-rule">θ &lt; 0.40</div>
+                    <div className="tcam-routing-sub">Low complexity — clear, concise policy disclosures</div>
+                  </div>
+                  <div className="tcam-routing-card tcam-routing-card--med">
+                    <div className="tcam-routing-agent">3 Evaluator Agents</div>
+                    <div className="tcam-routing-rule">0.40 ≤ θ &lt; 0.70</div>
+                    <div className="tcam-routing-sub">Medium complexity — multi-agent voting cross-check</div>
+                  </div>
+                  <div className="tcam-routing-card tcam-routing-card--high">
+                    <div className="tcam-routing-agent">5 Evaluator Agents</div>
+                    <div className="tcam-routing-rule">θ ≥ 0.70</div>
+                    <div className="tcam-routing-sub">High complexity — full committee verification &amp; consensus</div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <span className="tcam-how-it-works-toggle">TCAM Equations, Thresholds &amp; Simulator</span>
-        </summary>
-        <div className="tcam-how-it-works-body">
-          <div className="tcam-formula-grid" style={{ marginBottom: '20px' }}>
-            <div className="tcam-formula-card">
-              <div className="tcam-formula-label">Task Complexity Formulation</div>
-              <div className="tcam-formula-math">θ_i = w_h · H_i + w_s · S_i</div>
-              <div className="tcam-formula-desc">
-                Weights: <code>w_h = 0.5</code> (Inherent Difficulty), <code>w_s = 0.5</code> (Evidence Scarcity). Average θ̄ = <code>{budgetStats.avgTheta}</code>.
+        </details>
+
+        {/* Interactive TCAM Simulator Card */}
+        <div className="card tcam-simulator-card">
+          <div
+            className="card-header"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px',
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Sliders size={18} style={{ color: 'var(--accent-primary)' }} />
+                <h3 className="card-title" style={{ margin: 0 }}>Interactive TCAM Simulator</h3>
               </div>
+              <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
+                Simulate how H, R, D, and A affect task complexity score θ and agent budget routing.
+              </p>
             </div>
 
-            <div className="tcam-formula-card">
-              <div className="tcam-formula-label">Evidence Scarcity Formulation</div>
-              <div className="tcam-formula-math">S_i = 1 - [β_1·R + β_2·(1-D) + β_3·(1-A)]</div>
-              <div className="tcam-formula-desc">
-                Weights: <code>β_1 = 0.4</code> (Recall proxy), <code>β_2 = 0.3</code> (Dispersion), <code>β_3 = 0.3</code> (Ambiguity).
-              </div>
-            </div>
-
-            <div className="tcam-formula-card">
-              <div className="tcam-formula-label">Deterministic Routing Thresholds</div>
-              <div className="tcam-threshold-list">
-                <span style={{ color: 'var(--color-success)' }}>• θ &lt; 0.40 ➔ 1 Evaluator ({budgetStats.oneAgent} indicators)</span>
-                <span style={{ color: 'var(--color-warning)' }}>• 0.40 ≤ θ &lt; 0.70 ➔ 3 Evaluators ({budgetStats.threeAgents} indicators)</span>
-                <span style={{ color: 'var(--color-error)' }}>• θ ≥ 0.70 ➔ 5 Evaluators ({budgetStats.fiveAgents} indicators)</span>
-              </div>
-            </div>
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={() => {
+                setSimH(0.40)
+                setSimR(0.65)
+                setSimD(0.20)
+                setSimA(0.25)
+              }}
+            >
+              Reset Defaults
+            </button>
           </div>
 
-          {activeSelectedIndicator && (
-            <div style={{ marginBottom: '20px', padding: '12px 16px', borderRadius: '8px', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)' }}>
-              <div style={{ fontSize: '12px', fontWeight: 700, marginBottom: '6px' }}>
-                Selected Indicator ({activeSelectedIndicator.id}) TCAM Metrics
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
-                H={activeSelectedIndicator.tcam.inherent_difficulty?.toFixed(2) ?? '—'} | R={activeSelectedIndicator.tcam.evidence_recall?.toFixed(2) ?? '—'} | D={activeSelectedIndicator.tcam.evidence_dispersion?.toFixed(2) ?? '—'} | A={activeSelectedIndicator.tcam.semantic_ambiguity?.toFixed(2) ?? '—'} | S={activeSelectedIndicator.tcam.evidence_scarcity?.toFixed(2) ?? '—'} | θ={activeSelectedIndicator.tcam.complexity_score?.toFixed(4) ?? '—'} ({activeSelectedIndicator.tcam.evaluator_count} evaluator{activeSelectedIndicator.tcam.evaluator_count > 1 ? 's' : ''})
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '6px' }}>
-                {activeSelectedIndicator.tcam.explanation?.rationale ||
-                 activeSelectedIndicator.tcam.rationale ||
-                 `Complexity score θ=${activeSelectedIndicator.tcam.complexity_score.toFixed(4)} falls in the ${activeSelectedIndicator.tcam.complexity_level} band.`}
-              </div>
-            </div>
-          )}
-
-          {/* Interactive TCAM Simulator Sandbox */}
-          <div style={{ paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, fontSize: '14px' }}>
-                <Sliders size={16} style={{ color: 'var(--accent-primary)' }} />
-                <span>Interactive TCAM What-If Simulator</span>
-              </div>
-              <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Empirical Sensitivity Modeling</span>
-            </div>
-
+          <div style={{ padding: '0 20px 20px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px' }}>
@@ -536,10 +597,11 @@ export function TCAMRoutingView({
               </div>
             </div>
 
+            {/* Simulated Output Display */}
             <div
               style={{
                 marginTop: '16px',
-                padding: '14px',
+                padding: '14px 18px',
                 borderRadius: '8px',
                 background: 'var(--bg-card-elevated)',
                 border: `1px solid ${simBudget.color}`,
@@ -551,7 +613,7 @@ export function TCAMRoutingView({
               }}
             >
               <div>
-                <div style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>
                   Simulated Output
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px', marginTop: '4px' }}>
@@ -564,30 +626,72 @@ export function TCAMRoutingView({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Allocated Budget</div>
-                  <div style={{ fontSize: '16px', fontWeight: 800, color: simBudget.color }}>
-                    {simBudget.count} Evaluator Agent{simBudget.count > 1 ? 's' : ''} ({simBudget.level})
-                  </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>Allocated Budget</div>
+                <div style={{ fontSize: '16px', fontWeight: 800, color: simBudget.color }}>
+                  {simBudget.count} Evaluator Agent{simBudget.count > 1 ? 's' : ''} ({simBudget.level})
                 </div>
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--sm"
-                  onClick={() => {
-                    setSimH(0.40)
-                    setSimR(0.65)
-                    setSimD(0.20)
-                    setSimA(0.25)
-                  }}
-                >
-                  Reset Defaults
-                </button>
               </div>
             </div>
+
+            {/* Selected Indicator TCAM Metrics (if available) */}
+            {activeSelectedIndicator && (
+              <div style={{ marginTop: '16px', padding: '12px 16px', borderRadius: '8px', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '12px', fontWeight: 700, marginBottom: '6px' }}>
+                  Selected Indicator ({activeSelectedIndicator.id}) TCAM Metrics
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                  H={activeSelectedIndicator.tcam.inherent_difficulty?.toFixed(2) ?? '—'} | R={activeSelectedIndicator.tcam.evidence_recall?.toFixed(2) ?? '—'} | D={activeSelectedIndicator.tcam.evidence_dispersion?.toFixed(2) ?? '—'} | A={activeSelectedIndicator.tcam.semantic_ambiguity?.toFixed(2) ?? '—'} | S={activeSelectedIndicator.tcam.evidence_scarcity?.toFixed(2) ?? '—'} | θ={activeSelectedIndicator.tcam.complexity_score?.toFixed(4) ?? '—'} ({activeSelectedIndicator.tcam.evaluator_count} evaluator{activeSelectedIndicator.tcam.evaluator_count > 1 ? 's' : ''})
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '6px' }}>
+                  {activeSelectedIndicator.tcam.explanation?.rationale ||
+                   activeSelectedIndicator.tcam.rationale ||
+                   `Complexity score θ=${activeSelectedIndicator.tcam.complexity_score.toFixed(4)} falls in the ${activeSelectedIndicator.tcam.complexity_level} band.`}
+                </div>
+              </div>
+            )}
+
+            {/* Expandable Mathematical Formulations and Thresholds */}
+            <details className="tcam-how-it-works" style={{ marginTop: '16px', marginBottom: 0 }}>
+              <summary className="tcam-how-it-works-summary">
+                <div className="tcam-how-it-works-title">
+                  <Layers size={14} style={{ color: 'var(--accent-primary)' }} />
+                  <span>Mathematical Formulations &amp; Thresholds</span>
+                </div>
+                <span className="tcam-how-it-works-toggle">Formula Details</span>
+              </summary>
+              <div className="tcam-how-it-works-body">
+                <div className="tcam-formula-grid">
+                  <div className="tcam-formula-card">
+                    <div className="tcam-formula-label">Task Complexity Formulation</div>
+                    <div className="tcam-formula-math">θ_i = w_h · H_i + w_s · S_i</div>
+                    <div className="tcam-formula-desc">
+                      Weights: <code>w_h = 0.5</code> (Inherent Difficulty), <code>w_s = 0.5</code> (Evidence Scarcity). Average θ̄ = <code>{budgetStats.avgTheta}</code>.
+                    </div>
+                  </div>
+
+                  <div className="tcam-formula-card">
+                    <div className="tcam-formula-label">Evidence Scarcity Formulation</div>
+                    <div className="tcam-formula-math">S_i = 1 - [β_1·R + β_2·(1-D) + β_3·(1-A)]</div>
+                    <div className="tcam-formula-desc">
+                      Weights: <code>β_1 = 0.4</code> (Recall proxy), <code>β_2 = 0.3</code> (Dispersion), <code>β_3 = 0.3</code> (Ambiguity).
+                    </div>
+                  </div>
+
+                  <div className="tcam-formula-card">
+                    <div className="tcam-formula-label">Deterministic Routing Thresholds</div>
+                    <div className="tcam-threshold-list">
+                      <span style={{ color: 'var(--color-success)' }}>• θ &lt; 0.40 ➔ 1 Evaluator ({budgetStats.oneAgent} indicators)</span>
+                      <span style={{ color: 'var(--color-warning)' }}>• 0.40 ≤ θ &lt; 0.70 ➔ 3 Evaluators ({budgetStats.threeAgents} indicators)</span>
+                      <span style={{ color: 'var(--color-error)' }}>• θ ≥ 0.70 ➔ 5 Evaluators ({budgetStats.fiveAgents} indicators)</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
-      </details>
+      </div>
     </div>
   )
 }

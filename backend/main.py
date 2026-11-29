@@ -107,6 +107,18 @@ def extract_policy_metadata(indicators: list, filename: str, cleaned_text: str =
     return meta
 
 
+def _attach_app_name(response_data: dict, app_name: Optional[str]) -> Optional[str]:
+    """Attach the user-entered app name exactly as entered without guessing from policy text."""
+    entered = app_name.strip() if isinstance(app_name, str) and app_name.strip() else None
+    doc = response_data.setdefault("document", {})
+    meta = doc.get("metadata")
+    if not isinstance(meta, dict):
+        meta = {}
+        doc["metadata"] = meta
+    meta["app_name"] = entered
+    return entered
+
+
 def enrich_analysis_with_tcam(indicators: list, chunks: list, filename: str, cleaned_text: str = "") -> tuple[dict, dict, dict]:
     """Calculate benchmark-calibrated TCAM metrics and evidence quality for all indicators."""
     meta = extract_policy_metadata(indicators, filename, cleaned_text)
@@ -221,6 +233,7 @@ def health_check():
 @app.post("/api/policy/upload")
 async def upload_policy(
     file: UploadFile = File(...),
+    app_name: Optional[str] = Form(default=None),
     enrich_tcam: bool = False
 ):
 
@@ -384,6 +397,8 @@ async def upload_policy(
                 "indicators": analysis["results"],
                 "chunks": chunks,
             }
+
+        _attach_app_name(response_data, app_name)
 
         return persist_audit_response(
             response_data,
@@ -674,10 +689,35 @@ def _run_policy_analysis_pipeline(
     }
 
 
+def _extract_text_from_document_bytes(filename: str, file_content: bytes) -> tuple[str, int]:
+    """Extract readable text and page count from supported uploaded policy bytes."""
+    lower_name = filename.lower()
+    if lower_name.endswith(".pdf"):
+        temp_file_path = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as temp_file:
+                temp_file.write(file_content)
+                temp_file_path = temp_file.name
+            result = extract_text_from_pdf(temp_file_path)
+            return result.get("text", ""), result.get("total_pages", 0)
+        finally:
+            if temp_file_path:
+                Path(temp_file_path).unlink(missing_ok=True)
+    if lower_name.endswith(".docx"):
+        return _extract_text_from_docx_bytes(file_content), 0
+    if lower_name.endswith(".txt"):
+        try:
+            return file_content.decode("utf-8"), 0
+        except UnicodeDecodeError:
+            return file_content.decode("latin-1", errors="replace"), 0
+    return _extract_text_from_image_bytes(file_content), 0
+
+
 @app.post("/api/policy/upload-document")
 async def upload_policy_document(
     file: UploadFile = File(...),
     additional_text: Optional[str] = Form(default=None),
+    app_name: Optional[str] = Form(default=None),
     enrich_tcam: bool = False,
 ):
     """Upload a PDF, Word (.docx), text (.txt), or image (.png/.jpg) policy, optionally with pasted text, and audit it."""
@@ -692,40 +732,20 @@ async def upload_policy_document(
     if additional_text and additional_text.strip():
         _validate_pasted_word_limit(additional_text)
 
-    temp_file_path = None
     try:
         file_content = await file.read()
         if not file_content:
             raise HTTPException(status_code=400, detail="The uploaded file is empty.")
 
-        total_pages = 0
-        if lower_name.endswith(".pdf"):
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as temp_file:
-                temp_file.write(file_content)
-                temp_file_path = temp_file.name
-            result = extract_text_from_pdf(temp_file_path)
-            extracted_text = result.get("text", "")
-            total_pages = result.get("total_pages", 0)
-            if not extracted_text or not extracted_text.strip():
-                raise HTTPException(
-                    status_code=422,
-                    detail="No readable text was extracted from the PDF. Please upload a text-based PDF.",
-                )
-        elif lower_name.endswith(".docx"):
-            extracted_text = _extract_text_from_docx_bytes(file_content)
-        elif lower_name.endswith(".txt"):
-            try:
-                extracted_text = file_content.decode("utf-8")
-            except UnicodeDecodeError:
-                extracted_text = file_content.decode("latin-1", errors="replace")
-        else:
-            extracted_text = _extract_text_from_image_bytes(file_content)
+        extracted_text, total_pages = _extract_text_from_document_bytes(filename, file_content)
 
         if not extracted_text or not extracted_text.strip():
-            raise HTTPException(
-                status_code=422,
-                detail="No readable text could be extracted from this file.",
+            detail_msg = (
+                "No readable text was extracted from the PDF. Please upload a text-based PDF."
+                if lower_name.endswith(".pdf")
+                else "No readable text could be extracted from this file."
             )
+            raise HTTPException(status_code=422, detail=detail_msg)
 
         clean_file_text = clean_text(extracted_text)
         clean_pasted = clean_text(additional_text) if additional_text and additional_text.strip() else None
@@ -739,6 +759,8 @@ async def upload_policy_document(
             file_text=clean_file_text,
             pasted_text=clean_pasted,
         )
+        _attach_app_name(response_data, app_name)
+
         return persist_audit_response(
             response_data,
             audit_name=filename,
@@ -757,15 +779,13 @@ async def upload_policy_document(
             detail="An error occurred while processing the uploaded document.",
         ) from exc
     finally:
-        if temp_file_path:
-            Path(temp_file_path).unlink(missing_ok=True)
         await file.close()
 
 
 class PolicyTextRequest(BaseModel):
     text: str = Field(..., min_length=1, description="Pasted privacy policy text")
     filename: str = Field(default="Pasted Policy Text", description="Display label for the pasted policy")
-    controller_name: Optional[str] = Field(default=None, description="User-provided controller or company name")
+    app_name: Optional[str] = Field(default=None, description="User-entered app name")
 
 
 @app.post("/api/policy/analyze-text")
@@ -783,9 +803,7 @@ def analyze_policy_text(request: PolicyTextRequest, enrich_tcam: bool = False):
         file_text=None,
         pasted_text=clean_pasted,
     )
-    if enrich_tcam and isinstance(response_data.get("document", {}).get("metadata"), dict):
-        clean_controller = (request.controller_name or "").strip()
-        response_data["document"]["metadata"]["organization"] = clean_controller or "Not Specified"
+    _attach_app_name(response_data, request.app_name)
     return persist_audit_response(
         response_data,
         audit_name=request.filename.strip() or "Pasted Policy Text",

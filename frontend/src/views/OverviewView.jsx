@@ -17,7 +17,7 @@ import {
   Scale,
   FileCheck,
   Clock,
-  Building,
+  Smartphone,
   Calendar,
   Layers as LayersIcon,
   Play,
@@ -70,6 +70,7 @@ export function OverviewView({
   const auditBoxRef = useRef(null)
   const dropzoneRef = useRef(null)
   const auditNameInputRef = useRef(null)
+  const appNameInputRef = useRef(null)
   const pasteTextareaRef = useRef(null)
   const metricsColRef = useRef(null)
   const [desktopRowHeight, setDesktopRowHeight] = useState(null)
@@ -77,6 +78,7 @@ export function OverviewView({
   const [inputMode, setInputMode] = useState('file') // 'file' | 'text'
   const [pastedText, setPastedText] = useState('')
   const [auditName, setAuditName] = useState('')
+  const [appName, setAppName] = useState('')
   const [localError, setLocalError] = useState('')
   const [readyMessage, setReadyMessage] = useState('')
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null)
@@ -111,6 +113,7 @@ export function OverviewView({
     if (auditCompletedToken > 0) {
       setPastedText('')
       setAuditName('')
+      setAppName('')
       setLocalError('')
       setShowPdfPreview(false)
       setPdfModalOpen(false)
@@ -232,19 +235,20 @@ export function OverviewView({
       setLocalError('Pasted text exceeds the 10,000-word limit. Please shorten it to 10,000 words or fewer.')
       return
     }
+    const cleanAppName = appName.trim()
+    if (!cleanAppName) {
+      setLocalError('Please enter an app name before starting the audit.')
+      appNameInputRef.current?.focus()
+      return
+    }
     if (hasFile) {
       if (onAnalyze) {
-        onAnalyze(file, hasText ? pastedText : '')
+        onAnalyze(file, hasText ? pastedText : '', cleanAppName)
       }
       return
     }
-    if (!auditName.trim()) {
-      setLocalError('Please enter an audit name before starting.')
-      auditNameInputRef.current?.focus()
-      return
-    }
     if (onAnalyzeText) {
-      onAnalyzeText(pastedText, auditName.trim())
+      onAnalyzeText(pastedText, auditName.trim() || cleanAppName, cleanAppName)
     }
   }
 
@@ -273,8 +277,11 @@ export function OverviewView({
   const extractedEffectiveDate = cleanMetaValue(meta.effective_date)
   const extractedVersion = cleanMetaValue(meta.version)
 
-  // Main document title: Filename of the completed audit
+  // Main document title & user-entered app name of the completed audit
   const displayedTitle = activeDocumentName || analysis?.document?.filename || 'Privacy Policy'
+  const rawAppName = activeLibraryEntry?.appName ?? meta.app_name
+  const displayedAppName =
+    typeof rawAppName === 'string' && rawAppName.trim() ? rawAppName.trim() : null
 
   // Summary Metrics (derived strictly from completed audit, preserved while a new audit runs)
   const auditReady = hasAnalysis
@@ -360,6 +367,7 @@ export function OverviewView({
             onClick={() => {
               setPastedText('')
               setAuditName('')
+              setAppName('')
               setLocalError('')
               setReadyMessage('')
               setShowPdfPreview(false)
@@ -457,6 +465,12 @@ export function OverviewView({
                       {formatReadableDocName(activeLibraryEntry.name)}
                     </div>
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginTop: '4px' }}>
+                      {activeLibraryEntry.appName && (
+                        <span className="overview-entity-badge">
+                          <Smartphone size={12} />
+                          <span>{activeLibraryEntry.appName}</span>
+                        </span>
+                      )}
                       <span className="badge badge--neutral">
                         {activeLibraryEntry.sourceType === 'text'
                           ? 'Pasted Text'
@@ -809,7 +823,7 @@ export function OverviewView({
             {hasText && !hasFile && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>
                 <label htmlFor="overview-audit-name" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                  Audit Name (required for text-only audits)
+                  Audit Name (optional for text-only audits)
                 </label>
                 <input
                   ref={auditNameInputRef}
@@ -820,20 +834,43 @@ export function OverviewView({
                     setAuditName(e.target.value)
                     if (localError) setLocalError('')
                   }}
-                  placeholder="e.g., Smart Home App Privacy Policy"
+                  placeholder={appName.trim() ? `Defaults to "${appName.trim()}"` : 'e.g., Smart Home App Privacy Policy'}
                   disabled={loading}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-color)',
-                    background: 'var(--bg-input)',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.875rem',
-                  }}
+                  className="overview-text-input"
                 />
               </div>
             )}
+          </div>
+
+          {/* Step 3: Required App Name */}
+          <div className="overview-entity-field-group">
+            <div className="overview-entity-label-row">
+              <label htmlFor="overview-app-name" className="overview-field-label">
+                3. App Name <span className="overview-field-required">* (required)</span>
+              </label>
+            </div>
+            <input
+              ref={appNameInputRef}
+              id="overview-app-name"
+              type="text"
+              required
+              className="overview-text-input"
+              value={appName}
+              onChange={(e) => {
+                setAppName(e.target.value)
+                if (localError) setLocalError('')
+              }}
+              placeholder="e.g., Smart Home App"
+              maxLength={120}
+              disabled={loading}
+              aria-required="true"
+              aria-describedby="overview-app-name-hint"
+            />
+            <div id="overview-app-name-hint" className="overview-entity-hint-row">
+              <span className="overview-entity-hint-text">
+                Required before starting any file upload or pasted text audit.
+              </span>
+            </div>
           </div>
 
           {/* Info note when both file and pasted text are provided */}
@@ -1108,8 +1145,14 @@ export function OverviewView({
                 >
                   {formatReadableDocName(displayedTitle)}
                 </h2>
-                {/* Effective date and version */}
+                {/* App name, effective date, and version */}
                 <div style={{ display: 'flex', gap: '18px', alignItems: 'center', flexWrap: 'wrap', marginTop: '6px', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                  {displayedAppName && (
+                    <span className="overview-entity-result-tag">
+                      <Smartphone size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+                      App Name: <strong>{displayedAppName}</strong>
+                    </span>
+                  )}
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     <Calendar size={14} style={{ color: 'var(--text-muted)' }} />
                     Effective: <strong>{extractedEffectiveDate}</strong>

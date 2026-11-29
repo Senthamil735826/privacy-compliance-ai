@@ -11,6 +11,7 @@ import {
   HardDrive,
   Eye,
   Download,
+  Smartphone,
 } from 'lucide-react'
 import { StatusBadge } from '../components/StatusBadge'
 import { PdfViewerModal } from '../components/PdfViewerModal'
@@ -28,17 +29,22 @@ export function PolicyLibraryView({
   const [viewingItem, setViewingItem] = useState(null)
   const [viewingTextItem, setViewingTextItem] = useState(null)
 
+  const getEntryAppName = (item) =>
+    item?.appName || item?.analysis?.document?.metadata?.app_name || null
+
   const filteredLibrary = library.filter((item) => {
     if (!searchQuery.trim()) return true
     const q = searchQuery.toLowerCase()
+    const itemAppName = getEntryAppName(item)
     return (
       item.name?.toLowerCase().includes(q) ||
-      item.id?.toLowerCase().includes(q)
+      item.id?.toLowerCase().includes(q) ||
+      itemAppName?.toLowerCase().includes(q)
     )
   })
 
   return (
-    <div className="view-container">
+    <div className="view-container policy-library-view">
       {/* Header */}
       <div className="page-header">
         <div className="page-header-content">
@@ -61,13 +67,13 @@ export function PolicyLibraryView({
       </div>
 
       {/* Search / Filter Bar */}
-      <div className="table-controls-bar card">
+      <div className="table-controls-bar policy-controls-bar card">
         <div className="search-input-wrapper">
           <Search size={16} className="search-input-icon" />
           <input
             type="text"
             className="search-input"
-            placeholder="Search policies by document title or reference ID..."
+            placeholder="Search policies by document title, app name, or reference ID..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -101,30 +107,50 @@ export function PolicyLibraryView({
         </div>
       ) : (
         <>
-          {/* Mobile Card List (< 768px) */}
+          {/* Responsive Card List (<= 1120px) */}
           <div className="policy-mobile-card-list">
             {filteredLibrary.map((item) => {
               const isActive = item.id === activeDocumentId
+              const itemAppName = getEntryAppName(item)
               return (
                 <div
                   key={item.id}
                   className={`card policy-mobile-card ${isActive ? 'policy-mobile-card--active' : ''}`}
                 >
                   <div className="policy-mobile-header">
-                    <div className="policy-doc-title">
+                    <div className="policy-doc-cell" style={{ flex: 1 }}>
                       <FileText size={18} className="policy-doc-icon" />
-                      <span>{item.name}</span>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="policy-doc-title">
+                          <span>{item.name}</span>
+                          {isActive && (
+                            <span className="active-workspace-badge">Active</span>
+                          )}
+                        </div>
+                        <div className="policy-doc-id" title={item.id}>
+                          ID: {item.id}
+                        </div>
+                      </div>
                     </div>
-                    {isActive && (
-                      <span className="active-workspace-badge">Active</span>
-                    )}
                   </div>
+
+                  {itemAppName && (
+                    <div className="policy-entity-row">
+                      <Smartphone size={13} />
+                      <span>{itemAppName}</span>
+                    </div>
+                  )}
 
                   <div className="policy-mobile-meta">
                     <div className="policy-date-cell">
                       <Clock size={13} />
                       <span>{item.date || 'Recent'}</span>
                     </div>
+                    {item.analysis?.indicators?.length > 0 ? (
+                      <StatusBadge status="compliant" label="Audit Complete" size="small" />
+                    ) : (
+                      <StatusBadge status="neutral" label="Pending" size="small" />
+                    )}
                     <span className="coverage-badge-bold">
                       Coverage: {item.coverage || '—'}
                     </span>
@@ -211,66 +237,91 @@ export function PolicyLibraryView({
             })}
           </div>
 
-          {/* Desktop Table (>= 768px) */}
+          {/* Desktop Table (> 1120px) */}
           <div className="card table-card policy-desktop-table">
-            <div className="table-responsive">
+            <div className="table-responsive policy-table-wrap">
               <table className="symbolon-table policy-library-table">
+                <colgroup>
+                  <col style={{ width: '21%' }} />
+                  <col style={{ width: '11%' }} />
+                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '8%' }} />
+                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '26%' }} />
+                </colgroup>
                 <thead>
                   <tr>
                     <th style={{ textAlign: 'left' }}>Policy Document</th>
-                    <th style={{ width: '125px', textAlign: 'left' }}>Audit Date</th>
-                    <th style={{ width: '120px', textAlign: 'left' }}>Status</th>
-                    <th style={{ width: '100px', textAlign: 'left' }}>Coverage</th>
-                    <th style={{ width: '130px', textAlign: 'left' }}>Indicators</th>
-                    <th style={{ minWidth: '330px', textAlign: 'right' }}>Actions</th>
+                    <th style={{ textAlign: 'left' }}>App Name</th>
+                    <th style={{ textAlign: 'left' }}>Audit Date</th>
+                    <th style={{ textAlign: 'left' }}>Status</th>
+                    <th style={{ textAlign: 'left' }}>Coverage</th>
+                    <th style={{ textAlign: 'left' }}>Indicators</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredLibrary.map((item) => {
                     const isActive = item.id === activeDocumentId
+                    const itemAppName = getEntryAppName(item)
                     return (
                       <tr
                         key={item.id}
                         className={`table-row-hover ${isActive ? 'table-row--active-workspace' : ''}`}
                       >
                         <td style={{ textAlign: 'left' }}>
-                          <div className="policy-doc-cell">
-                            <FileText size={18} className="policy-doc-icon" />
+                          <div className="policy-doc-cell policy-doc-cell--table">
+                            <FileText size={16} className="policy-doc-icon" />
                             <div style={{ minWidth: 0, flex: 1 }}>
-                              <div className="policy-doc-title">
-                                <span>{item.name}</span>
+                              <div className="policy-doc-title" title={item.name}>
+                                {item.name}
+                              </div>
+                              <div className="policy-doc-meta-line">
+                                <span className="policy-doc-id" title={item.id}>
+                                  ID: {item.id}
+                                </span>
                                 {isActive && (
                                   <span className="active-workspace-badge">Active</span>
                                 )}
                               </div>
-                              <div className="policy-doc-id">ID: {item.id}</div>
                             </div>
                           </div>
                         </td>
-                        <td style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
+                        <td style={{ textAlign: 'left' }}>
+                          {itemAppName ? (
+                            <div className="policy-entity-cell">
+                              <Smartphone size={13} />
+                              <span>{itemAppName}</span>
+                            </div>
+                          ) : (
+                            <span className="policy-entity-empty">—</span>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'left' }}>
                           <div className="policy-date-cell">
                             <Clock size={13} />
                             <span>{item.date || 'Recent'}</span>
                           </div>
                         </td>
-                        <td style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
+                        <td style={{ textAlign: 'left' }}>
                           {item.analysis?.indicators?.length > 0 ? (
                             <StatusBadge status="compliant" label="Audit Complete" size="small" />
                           ) : (
                             <StatusBadge status="neutral" label="Pending" size="small" />
                           )}
                         </td>
-                        <td style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
+                        <td style={{ textAlign: 'left' }}>
                           <span className="coverage-badge-bold">
                             {item.coverage || '—'}
                           </span>
                         </td>
-                        <td style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
+                        <td style={{ textAlign: 'left' }}>
                           <span className="policy-indicators-count">
                             <strong>{item.matched || 0}</strong> / {item.total || 40} detected
                           </span>
                         </td>
-                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <td style={{ textAlign: 'right' }}>
                           <div className="library-actions-group">
                             {item.name?.toLowerCase().endsWith('.pdf') && (
                               <button

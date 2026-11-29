@@ -43,38 +43,13 @@ function restoreCasingFromText(candidate, rawSources = []) {
   return trimmed
 }
 
-function collectSubmittedTextSources(analysis, activeLibraryEntry) {
-  const sources = []
-  if (activeLibraryEntry?.pastedText) {
-    sources.push(activeLibraryEntry.pastedText)
-  }
-  if (Array.isArray(analysis?.chunks)) {
-    analysis.chunks.forEach((c) => {
-      if (typeof c === 'string') sources.push(c)
-      else if (c?.text) sources.push(c.text)
-    })
-  }
-  if (Array.isArray(analysis?.indicators)) {
-    analysis.indicators.forEach((ind) => {
-      if (Array.isArray(ind?.evidence)) {
-        ind.evidence.forEach((ev) => {
-          if (ev?.text) sources.push(ev.text)
-        })
-      }
-    })
-  }
-  return sources
-}
-
 /**
- * Extract Company and App Profile strictly from what was actually found in the
- * submitted material. Missing fields remain null and are never invented.
+ * Extract Company and App Profile using the entered App Name verbatim (never guessed
+ * from policy text) and verified document metadata without company name fields.
  */
 export function extractVerifiedProfile(analysis, activeLibraryEntry = null, activeDocumentName = '') {
   const meta = analysis?.document?.metadata || {}
   const indicators = Array.isArray(analysis?.indicators) ? analysis.indicators : []
-  const rawSources = collectSubmittedTextSources(analysis, activeLibraryEntry)
-  const combinedSample = rawSources.slice(0, 6).join('\n')
 
   const isTextOnly =
     activeLibraryEntry?.sourceType === 'text' ||
@@ -86,7 +61,6 @@ export function extractVerifiedProfile(analysis, activeLibraryEntry = null, acti
     analysis?.document?.filename ||
     'Privacy Policy Audit'
 
-  // 1. Company Name (prefer full preserved casing from chunks/pastedText when available)
   const casingSources = []
   if (activeLibraryEntry?.pastedText) casingSources.push(activeLibraryEntry.pastedText)
   if (Array.isArray(analysis?.chunks)) {
@@ -96,41 +70,9 @@ export function extractVerifiedProfile(analysis, activeLibraryEntry = null, acti
     })
   }
 
-  let companyName = null
-  const b5Ind = indicators.find((i) => i.id === 'B5' && i.matched && i.evidence?.length)
-  if (b5Ind) {
-    const b5Text = b5Ind.evidence[0]?.text || ''
-    const m = b5Text.match(
-      /(?:data controller|controller|company|organization|entity|operator)[:\s]+([^\n\r;]+?)(?:\s*(?:\.|Contact\b|$))/i
-    )
-    if (m && isValidMetaValue(m[1])) {
-      companyName = restoreCasingFromText(m[1].trim(), casingSources)
-    }
-  }
-  if (!companyName && isValidMetaValue(meta.organization)) {
-    companyName = restoreCasingFromText(meta.organization, casingSources)
-  }
-  if (!companyName && combinedSample) {
-    const m = combinedSample.match(
-      /(?:data controller|company name|organization|legal entity|operated by)[:\s]+([^\n\r;]{2,80}?)(?:\.|\n|$)/i
-    )
-    if (m && isValidMetaValue(m[1])) {
-      companyName = restoreCasingFromText(m[1].trim(), casingSources)
-    }
-  }
-
-  // 2. App Name (only if explicitly named in metadata or submitted text)
-  let appName = isValidMetaValue(meta.app_name)
-    ? restoreCasingFromText(meta.app_name, casingSources)
-    : null
-  if (!appName && combinedSample) {
-    const m = combinedSample.match(
-      /(?:app(?:lication)?\s*name|service\s*name|product\s*name|platform\s*name)\s*[:-]\s*([^\n\r.;]{2,80})/i
-    )
-    if (m && isValidMetaValue(m[1])) {
-      appName = restoreCasingFromText(m[1].trim(), casingSources)
-    }
-  }
+  // App Name: strictly verbatim as entered by the user; never guessed from policy text
+  const rawAppName = activeLibraryEntry?.appName ?? meta.app_name
+  const appName = typeof rawAppName === 'string' && rawAppName.trim() ? rawAppName.trim() : null
 
   // 3. Document Name (uploaded filename, or an explicit policy title found in text)
   let documentName = null
@@ -178,7 +120,6 @@ export function extractVerifiedProfile(analysis, activeLibraryEntry = null, acti
   const version = cleanVersionValue(meta.version)
 
   return {
-    companyName,
     appName,
     documentName,
     policyDate,
@@ -242,6 +183,19 @@ export function buildConclusionAndRecommendation(privacyRisk, riskFindings = [])
   }
 
   return `Based on the submitted policy text, the audit produced a Low estimated privacy risk (${privacyRisk.score}/100, ${privacyRisk.confidence.label})${topTopics.length > 0 ? `, though some standard data-handling considerations remain${topicsPhrase}` : ''}.${gapSentence} You may consider using the app while maintaining normal privacy precautions and reviewing its permission controls, keeping in mind that policy text alone does not verify runtime practices.`
+}
+
+/**
+ * Build non-empty display rows for the Company and App Profile section (App Name only).
+ */
+export function buildProfileRows(profile) {
+  if (!profile) return []
+  return [
+    { label: 'App Name', value: profile.appName },
+    { label: 'Document Name', value: profile.documentName },
+    { label: 'Policy Date', value: profile.policyDate },
+    { label: 'Version', value: profile.version },
+  ].filter((row) => Boolean(row.value))
 }
 
 /**
@@ -417,17 +371,11 @@ export function createAuditRiskPdfDocument(reportData) {
   // ---- 1. Company and App Profile ----
   drawSectionHeading(1, 'Company and App Profile')
 
-  const profileRows = [
-    { label: 'Company Name', value: reportData.profile.companyName },
-    { label: 'App Name', value: reportData.profile.appName },
-    { label: 'Document Name', value: reportData.profile.documentName },
-    { label: 'Policy Date', value: reportData.profile.policyDate },
-    { label: 'Version', value: reportData.profile.version },
-  ].filter((row) => Boolean(row.value))
+  const profileRows = buildProfileRows(reportData.profile)
 
   if (profileRows.length === 0) {
     drawWrappedText(
-      'No company name, app name, document title, policy date, or version details were found in the submitted material.',
+      'No app name, document title, policy date, or version details were found in the submitted material.',
       { fontSize: 9.5, style: 'italic', color: [100, 116, 139] }
     )
     y += 3
