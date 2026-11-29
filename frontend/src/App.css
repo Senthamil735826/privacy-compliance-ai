@@ -8456,3 +8456,347 @@ code, kbd, pre {
     page-break-inside: avoid;
   }
 }
+
+/* Mobile and tablet layout refinements: use a drawer and compact list cards. */
+@media screen and (max-width: 1023px) {
+  .symbolon-main-wrapper {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .symbolon-sidebar {
+    top: 0;
+    bottom: 0;
+    width: min(300px, 88vw);
+    max-width: calc(100vw - 24px);
+    z-index: 100;
+    transform: translateX(-105%);
+  }
+
+  .symbolon-sidebar--mobile-open {
+    transform: translateX(0);
+  }
+
+  .symbolon-brand-text,
+  .sidebar-section-heading,
+  .sidebar-link-text,
+  .sidebar-promo-card,
+  .sidebar-version-tag {
+    display: block !important;
+  }
+
+  .sidebar-link {
+    width: calc(100% - 16px);
+    height: auto;
+    min-height: 44px;
+    margin: 0 auto;
+    padding: 10px 12px;
+    justify-content: flex-start;
+  }
+
+  .sidebar-mobile-close-btn,
+  .topbar-mobile-trigger,
+  .topbar-mobile-brand {
+    display: flex;
+  }
+
+  .sidebar-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background-color: var(--bg-modal-overlay);
+    backdrop-filter: blur(2px);
+  }
+
+  .topbar-breadcrumbs {
+    display: none;
+  }
+
+  .symbolon-content {
+    width: 100%;
+    padding: 20px;
+  }
+
+  .indicator-desktop-table,
+  .policy-desktop-table,
+  .compare-desktop-table {
+    display: none !important;
+  }
+
+  .indicator-mobile-card-list,
+  .policy-mobile-card-list,
+  .compare-mobile-card-list {
+    display: flex !important;
+  }
+}
+
+@media screen and (max-width: 767px) {
+  html,
+  body,
+  #root,
+  .symbolon-shell {
+    min-height: 100%;
+    min-height: 100dvh;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  .symbolon-sidebar {
+    height: 100%;
+    height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .symbolon-topbar {
+    height: calc(60px + env(safe-area-inset-top));
+    min-height: calc(60px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0
+      max(12px, env(safe-area-inset-left));
+    gap: 8px;
+  }
+
+  .topbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .topbar-mobile-trigger {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .topbar-mobile-brand {
+    flex: 0 0 auto;
+    min-width: 36px;
+  }
+
+  .topbar-search-wrapper {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .topbar-search-input {
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    font-size: 16px;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-right {
+    flex: 0 0 auto;
+    margin-left: 0;
+    gap: 4px;
+  }
+
+  .topbar-theme-toggle-wrap {
+    flex: 0 0 auto;
+  }
+
+  .topbar-search-dropdown {
+    position: fixed;
+    top: calc(64px + env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    width: auto;
+    max-height: calc(100dvh - 76px - env(safe-area-inset-top));
+  }
+
+  .topbar-search-groups {
+    max-height: min(58dvh, 440px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .symbolon-content {
+    padding: 16px max(12px, env(safe-area-inset-left)) calc(20px + env(safe-area-inset-bottom));
+  }
+
+  .view-container {
+    gap: 16px;
+  }
+
+  .page-header,
+  .view-header,
+  .explorer-header-row {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .page-header-content,
+  .page-header-actions,
+  .view-header > *,
+  .overview-two-col > *,
+  .overview-analysis-grid > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .overview-two-col,
+  .overview-analysis-grid,
+  .evidence-workspace,
+  .overview-report-grid,
+  .report-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .overview-upload-card {
+    height: auto;
+    max-height: none;
+    padding: 16px;
+  }
+
+  .overview-upload-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .overview-dropzone {
+    min-height: 116px;
+    padding: 18px 12px;
+  }
+
+  .overview-file-selected {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .overview-file-info {
+    flex-basis: calc(100% - 60px);
+  }
+
+  .overview-file-name,
+  .policy-doc-name,
+  .policy-mobile-title,
+  .report-sheet-title {
+    overflow-wrap: anywhere;
+  }
+
+  .overview-metrics-col {
+    height: auto;
+    min-width: 0;
+  }
+
+  .overview-metric-card {
+    flex: 0 0 auto;
+    padding: 16px;
+  }
+
+  .overview-pdf-preview-frame-wrap,
+  .overview-preview-panel--inline .overview-pdf-preview-frame-wrap {
+    height: clamp(220px, 42dvh, 360px);
+    min-height: 200px;
+  }
+
+  .evidence-tabs-bar,
+  .tab-list,
+  .audit-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .evidence-tabs-bar::-webkit-scrollbar,
+  .tab-list::-webkit-scrollbar,
+  .audit-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .evidence-tab,
+  .tab-list > *,
+  .audit-tabs > * {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .policy-table-wrap,
+  .table-scroll-wrap,
+  .table-responsive {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  button,
+  .btn,
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+  }
+
+  .btn {
+    min-height: 44px;
+  }
+
+  .sidebar-link,
+  .topbar-mobile-trigger,
+  .sidebar-mobile-close-btn {
+    min-height: 44px;
+  }
+
+  input,
+  select,
+  textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+@media screen and (max-width: 420px) {
+  .symbolon-topbar {
+    gap: 4px;
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+  }
+
+  .topbar-left {
+    gap: 4px;
+  }
+
+  .topbar-mobile-trigger {
+    width: 40px;
+    min-width: 40px;
+  }
+
+  .topbar-mobile-brand .symbolon-brand-text {
+    display: none;
+  }
+
+  .topbar-mobile-brand .symbolon-brand-symbol {
+    width: 32px;
+    height: 32px;
+  }
+
+  .topbar-mobile-brand .symbolon-brand-icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .symbolon-content {
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+
+  .overview-upload-card,
+  .overview-metric-card,
+  .audit-pipeline-card {
+    padding: 14px;
+  }
+
+  .page-title,
+  .view-title,
+  .explorer-page-title {
+    font-size: clamp(1.35rem, 7vw, 1.6rem);
+    line-height: 1.2;
+  }
+}
