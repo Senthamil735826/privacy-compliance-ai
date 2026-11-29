@@ -1,6 +1,8 @@
 import importlib
+import os
 import sys
 import io
+import types
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -16,6 +18,13 @@ if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
+# When deployed as an isolated Vercel service (root: "backend"), alias the "backend" package
+# to _BACKEND_DIR so internal `from backend.*` imports resolve without modifying submodules.
+if "backend" not in sys.modules and not (_PROJECT_ROOT / "backend" / "__init__.py").exists():
+    _backend_pkg = types.ModuleType("backend")
+    _backend_pkg.__path__ = [str(_BACKEND_DIR)]
+    _backend_pkg.__file__ = str(_BACKEND_DIR / "__init__.py")
+    sys.modules["backend"] = _backend_pkg
 
 from typing import Optional
 
@@ -187,12 +196,32 @@ def create_database_tables():
 # CORS CONFIGURATION
 # =========================================================
 
+def _get_cors_origins() -> list[str]:
+    """Build allowed CORS origins for local dev servers, Vercel previews, and production."""
+    origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://privacy-compliance-ai.vercel.app",
+    ]
+    for env_var in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+        host = os.getenv(env_var, "").strip()
+        if host:
+            url = host if host.startswith(("http://", "https://")) else f"https://{host}"
+            if url not in origins:
+                origins.append(url)
+    extra = os.getenv("CORS_ALLOWED_ORIGINS", "")
+    for origin in extra.split(","):
+        cleaned = origin.strip().rstrip("/")
+        if cleaned and cleaned not in origins:
+            origins.append(cleaned)
+    return origins
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "https://privacy-compliance-ai.vercel.app",
-    ],
+    allow_origins=_get_cors_origins(),
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
@@ -434,8 +463,18 @@ async def upload_policy(
 @app.get("/api/policy/sample")
 def get_sample_policy():
     """Load, index, and analyze the canonical sample IoT privacy policy."""
-    sample_pdf_path = _PROJECT_ROOT / "dataset" / "sample_privacy_policy.pdf"
-    if not sample_pdf_path.exists():
+    sample_pdf_path = next(
+        (
+            candidate
+            for candidate in (
+                _BACKEND_DIR / "dataset" / "sample_privacy_policy.pdf",
+                _PROJECT_ROOT / "dataset" / "sample_privacy_policy.pdf",
+            )
+            if candidate.exists()
+        ),
+        None,
+    )
+    if sample_pdf_path is None:
         raise HTTPException(
             status_code=404,
             detail="Sample privacy policy PDF not found in dataset directory."

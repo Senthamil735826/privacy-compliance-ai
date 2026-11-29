@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
   ShieldCheck,
   Search,
@@ -18,6 +18,7 @@ import { PRIMARY_CATEGORIES, SECONDARY_INDICATORS } from '../data/indicatorsData
 export function IndicatorExplorerView({
   analysis,
   onNavigate,
+  highlightedIndicatorRequest = null,
   onSelectIndicatorForEvidence,
   onSelectIndicatorForAgent,
 }) {
@@ -25,6 +26,7 @@ export function IndicatorExplorerView({
   const [statusFilter, setStatusFilter] = useState('ALL') // ALL, FOUND, MISSING
   const [searchQuery, setSearchQuery] = useState('')
   const [activeIndicator, setActiveIndicator] = useState(null)
+  const [flashIndicatorId, setFlashIndicatorId] = useState(null)
 
   // Map analysis results by indicator ID (B1-B40)
   const analysisMap = useMemo(() => {
@@ -61,6 +63,36 @@ export function IndicatorExplorerView({
       }
     })
   }, [analysisMap, hasAnalysis])
+
+  useEffect(() => {
+    const targetId = highlightedIndicatorRequest?.id
+    if (!targetId) return undefined
+
+    let clearTimer
+    const frameId = requestAnimationFrame(() => {
+      const targetItem = mergedIndicators.find((item) => item.id === targetId)
+      setSelectedPrimary('ALL')
+      setStatusFilter('ALL')
+      setSearchQuery('')
+      if (targetItem) {
+        setActiveIndicator(targetItem)
+      }
+      setFlashIndicatorId(targetId)
+      const nodes = document.querySelectorAll(`[data-indicator-id="${CSS.escape(String(targetId))}"]`)
+      for (const el of nodes) {
+        if (el.offsetParent !== null) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          break
+        }
+      }
+      clearTimer = setTimeout(() => setFlashIndicatorId(null), 3200)
+    })
+
+    return () => {
+      cancelAnimationFrame(frameId)
+      if (clearTimer) clearTimeout(clearTimer)
+    }
+  }, [highlightedIndicatorRequest?.token, highlightedIndicatorRequest?.id, mergedIndicators])
 
   // Filtered indicators based on category, status, and search query
   const filteredIndicators = useMemo(() => {
@@ -235,7 +267,10 @@ export function IndicatorExplorerView({
             return (
               <div
                 key={indicator.id}
-                className={`card indicator-mobile-card ${isSelected ? 'indicator-mobile-card--selected' : ''}`}
+                data-indicator-id={indicator.id}
+                className={`card indicator-mobile-card ${isSelected ? 'indicator-mobile-card--selected' : ''} ${
+                  flashIndicatorId === indicator.id ? 'search-highlight-target' : ''
+                }`}
                 onClick={() => setActiveIndicator(indicator)}
                 role="button"
                 tabIndex={0}
@@ -333,7 +368,10 @@ export function IndicatorExplorerView({
                   return (
                     <tr
                       key={indicator.id}
-                      className={`table-row-hover ${isSelected ? 'table-row--selected' : ''}`}
+                      data-indicator-id={indicator.id}
+                      className={`table-row-hover ${isSelected ? 'table-row--selected' : ''} ${
+                        flashIndicatorId === indicator.id ? 'search-highlight-target' : ''
+                      }`}
                       onClick={() => setActiveIndicator(indicator)}
                     >
                       <td>

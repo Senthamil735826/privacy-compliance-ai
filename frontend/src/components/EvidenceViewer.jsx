@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   FileText,
   Sparkles,
@@ -16,6 +16,8 @@ export function EvidenceViewer({
   documentFilename = '',
   uploadedFile = null,
   chunks = [],
+  focusEvidenceText = null,
+  focusToken = null,
   onSelectRelatedIndicator,
   onNavigateToAgents,
   relatedIndicators = [],
@@ -23,6 +25,12 @@ export function EvidenceViewer({
   const [activeTab, setActiveTab] = useState('evidence') // 'evidence' | 'evaluation' | 'agents' | 'related'
   const [showPageNumbers, setShowPageNumbers] = useState(true)
   const [pdfModalOpen, setPdfModalOpen] = useState(false)
+
+  useEffect(() => {
+    if (!focusToken) return undefined
+    const frameId = requestAnimationFrame(() => setActiveTab('evidence'))
+    return () => cancelAnimationFrame(frameId)
+  }, [focusToken])
 
   if (!indicator) {
     return (
@@ -202,15 +210,24 @@ export function EvidenceViewer({
           <div id="tabpanel-evidence" role="tabpanel" className="evidence-tabpanel">
             {evidenceCount > 0 ? (
               <div className="evidence-cards-stack">
-                {evidenceList.map((item, idx) => (
-                  <EvidenceCard
-                    key={idx}
-                    evidenceItem={item}
-                    index={idx}
-                    documentFilename={documentFilename}
-                    showPageNumbers={showPageNumbers}
-                  />
-                ))}
+                {evidenceList.map((item, idx) => {
+                  const itemText = typeof item === 'string' ? item : item?.text || ''
+                  const isHighlighted = Boolean(
+                    focusEvidenceText &&
+                      itemText &&
+                      itemText.replace(/\s+/g, ' ').trim() === focusEvidenceText.replace(/\s+/g, ' ').trim()
+                  )
+                  return (
+                    <EvidenceCard
+                      key={idx}
+                      evidenceItem={item}
+                      index={idx}
+                      documentFilename={documentFilename}
+                      showPageNumbers={showPageNumbers}
+                      isHighlighted={isHighlighted}
+                    />
+                  )
+                })}
               </div>
             ) : (
               <div className="evidence-empty-card">

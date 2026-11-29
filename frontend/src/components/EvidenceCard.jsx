@@ -1,4 +1,4 @@
-import { useState, Fragment } from 'react'
+import { useEffect, useRef, useState, Fragment } from 'react'
 import { FileText, Copy, Check, ChevronDown, ChevronUp } from 'lucide-react'
 
 /**
@@ -50,9 +50,20 @@ export function EvidenceCard({
   index = 0,
   documentFilename = '',
   showPageNumbers = true,
+  isHighlighted = false,
 }) {
   const [copied, setCopied] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
+  const cardRef = useRef(null)
+
+  useEffect(() => {
+    if (!isHighlighted || !cardRef.current) return undefined
+    const frameId = requestAnimationFrame(() => {
+      setIsExpanded(true)
+      cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+    return () => cancelAnimationFrame(frameId)
+  }, [isHighlighted])
 
   // Extract fields gracefully whether evidenceItem is string or object
   const passageText =
@@ -98,7 +109,7 @@ export function EvidenceCard({
   }
 
   return (
-    <div className="evidence-card">
+    <div ref={cardRef} className={`evidence-card ${isHighlighted ? 'search-highlight-target' : ''}`}>
       <div className="evidence-card-content">
         {/* Left Column: Citation metadata, Quote box, provenance */}
         <div className="evidence-card-main">

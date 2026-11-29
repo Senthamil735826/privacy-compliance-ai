@@ -1,6 +1,11 @@
-﻿from functools import lru_cache
+from functools import lru_cache
+import os
 
 import numpy as np
+
+if os.getenv("VERCEL"):
+    os.environ.setdefault("HF_HOME", "/tmp/huggingface")
+
 from sentence_transformers import SentenceTransformer
 
 

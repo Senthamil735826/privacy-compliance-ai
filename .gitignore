@@ -34,3 +34,5 @@ reports/
 # Temporary development scripts
 /scratch/
 .neon
+
+.vercel

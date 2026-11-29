@@ -76,7 +76,11 @@ export function SettingsView({ apiOnline }) {
           <div className="card-body">
             <div className="settings-row">
               <span className="settings-label">API Gateway</span>
-              <span className="settings-value code-pill">/api (Vite Proxy → 127.0.0.1:8000)</span>
+              <span className="settings-value code-pill">
+                {import.meta.env.DEV
+                  ? '/api (Vite Proxy → 127.0.0.1:8000)'
+                  : '/api (Vercel Rewrite → FastAPI)'}
+              </span>
             </div>
             <div className="settings-row">
               <span className="settings-label">Gateway Status</span>

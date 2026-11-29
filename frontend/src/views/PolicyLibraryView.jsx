@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   BookOpen,
   Search,
@@ -21,6 +21,7 @@ import { buildAuditRiskReportData, downloadAuditRiskPdf } from '../data/privacyR
 export function PolicyLibraryView({
   library = [],
   activeDocumentId,
+  highlightedPolicyRequest = null,
   onSelectPolicy,
   onDeletePolicy,
   onNavigate,
@@ -28,6 +29,31 @@ export function PolicyLibraryView({
   const [searchQuery, setSearchQuery] = useState('')
   const [viewingItem, setViewingItem] = useState(null)
   const [viewingTextItem, setViewingTextItem] = useState(null)
+  const [flashPolicyId, setFlashPolicyId] = useState(null)
+
+  useEffect(() => {
+    const targetId = highlightedPolicyRequest?.id
+    if (!targetId) return undefined
+
+    let clearTimer
+    const frameId = requestAnimationFrame(() => {
+      setSearchQuery('')
+      setFlashPolicyId(targetId)
+      const nodes = document.querySelectorAll(`[data-policy-id="${CSS.escape(String(targetId))}"]`)
+      for (const el of nodes) {
+        if (el.offsetParent !== null) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          break
+        }
+      }
+      clearTimer = setTimeout(() => setFlashPolicyId(null), 3200)
+    })
+
+    return () => {
+      cancelAnimationFrame(frameId)
+      if (clearTimer) clearTimeout(clearTimer)
+    }
+  }, [highlightedPolicyRequest?.token, highlightedPolicyRequest?.id])
 
   const getEntryAppName = (item) =>
     item?.appName || item?.analysis?.document?.metadata?.app_name || null
@@ -115,7 +141,10 @@ export function PolicyLibraryView({
               return (
                 <div
                   key={item.id}
-                  className={`card policy-mobile-card ${isActive ? 'policy-mobile-card--active' : ''}`}
+                  data-policy-id={item.id}
+                  className={`card policy-mobile-card ${isActive ? 'policy-mobile-card--active' : ''} ${
+                    flashPolicyId === item.id ? 'search-highlight-target' : ''
+                  }`}
                 >
                   <div className="policy-mobile-header">
                     <div className="policy-doc-cell" style={{ flex: 1 }}>
@@ -268,7 +297,10 @@ export function PolicyLibraryView({
                     return (
                       <tr
                         key={item.id}
-                        className={`table-row-hover ${isActive ? 'table-row--active-workspace' : ''}`}
+                        data-policy-id={item.id}
+                        className={`table-row-hover ${isActive ? 'table-row--active-workspace' : ''} ${
+                          flashPolicyId === item.id ? 'search-highlight-target' : ''
+                        }`}
                       >
                         <td style={{ textAlign: 'left' }}>
                           <div className="policy-doc-cell policy-doc-cell--table">

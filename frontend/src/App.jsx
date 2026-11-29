@@ -64,6 +64,9 @@ export default function App() {
   // Deep-linking context between views
   const [selectedIndicatorForEvidence, setSelectedIndicatorForEvidence] = useState('B7')
   const [targetIndicatorForAgent, setTargetIndicatorForAgent] = useState(null)
+  const [highlightedPolicyRequest, setHighlightedPolicyRequest] = useState(null)
+  const [highlightedIndicatorRequest, setHighlightedIndicatorRequest] = useState(null)
+  const [evidenceSelectionRequest, setEvidenceSelectionRequest] = useState(null)
   const [loadingSample, setLoadingSample] = useState(false)
   const [auditCompletedToken, setAuditCompletedToken] = useState(0)
   const [openedFromLibraryId, setOpenedFromLibraryId] = useState(null)
@@ -428,6 +431,39 @@ export default function App() {
     }
   }
 
+  // Navigate and highlight when the user picks a result from header global search
+  function handleSelectGlobalSearchResult(result) {
+    if (!result) return
+    const token = Date.now()
+
+    if (result.type === 'policy' && result.entry) {
+      handleSelectPolicyFromLibrary(result.entry)
+      setHighlightedPolicyRequest({ id: result.entry.id, token })
+      setCurrentView('library')
+      return
+    }
+
+    if (result.type === 'indicator' && result.indicatorId) {
+      setHighlightedIndicatorRequest({ id: result.indicatorId, token })
+      setCurrentView('indicators')
+      return
+    }
+
+    if (result.type === 'evidence') {
+      const targetInd = result.indicatorId || selectedIndicatorForEvidence || 'B7'
+      if (result.indicatorId) {
+        setSelectedIndicatorForEvidence(result.indicatorId)
+      }
+      setEvidenceSelectionRequest({
+        indicatorId: result.indicatorId ? targetInd : null,
+        evidenceText: result.evidenceText || null,
+        semanticChunkText: result.semanticChunkText || null,
+        token,
+      })
+      setCurrentView('evidence')
+    }
+  }
+
   // Delete from library and persistent PDF storage
   function handleDeletePolicyFromLibrary(id) {
     deletePdfById(id)
@@ -459,7 +495,11 @@ export default function App() {
           currentView={currentView}
           onNavigate={setCurrentView}
           onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)}
+          library={library}
+          analysis={analysis}
+          activeDocumentId={documentId}
           apiOnline={apiOnline}
+          onSelectSearchResult={handleSelectGlobalSearchResult}
         />
 
         <main className="symbolon-content" id="main-content">
@@ -492,6 +532,7 @@ export default function App() {
             <IndicatorExplorerView
               analysis={analysis}
               onNavigate={setCurrentView}
+              highlightedIndicatorRequest={highlightedIndicatorRequest}
               onSelectIndicatorForEvidence={(id) => setSelectedIndicatorForEvidence(id)}
               onSelectIndicatorForAgent={(ind) => setTargetIndicatorForAgent(ind)}
             />
@@ -508,6 +549,7 @@ export default function App() {
               policies={library}
               onSelectPolicy={handleSelectPolicyFromLibrary}
               selectedIndicatorId={selectedIndicatorForEvidence}
+              evidenceSelectionRequest={evidenceSelectionRequest}
               onNavigate={setCurrentView}
               onSelectIndicatorForAgent={(ind) => setTargetIndicatorForAgent(ind)}
             />
@@ -567,6 +609,7 @@ export default function App() {
             <PolicyLibraryView
               library={library}
               activeDocumentId={documentId}
+              highlightedPolicyRequest={highlightedPolicyRequest}
               onSelectPolicy={handleSelectPolicyFromLibrary}
               onDeletePolicy={handleDeletePolicyFromLibrary}
               onNavigate={setCurrentView}

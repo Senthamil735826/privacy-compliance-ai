@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   FileText,
   AlertTriangle,
   RotateCcw,
   ChevronLeft,
+  Sparkles,
+  X,
 } from 'lucide-react'
 import { PRIMARY_CATEGORIES, SECONDARY_INDICATORS } from '../data/indicatorsData'
 import { PolicySelector } from '../components/PolicySelector'
@@ -17,6 +19,7 @@ export function EvidenceExplorerView({
   policies = [],
   onSelectPolicy,
   selectedIndicatorId = 'B7',
+  evidenceSelectionRequest = null,
   onNavigate,
   onSelectIndicatorForAgent,
 }) {
@@ -24,6 +27,40 @@ export function EvidenceExplorerView({
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [loadError, setLoadError] = useState(null)
+  const [semanticPassageBanner, setSemanticPassageBanner] = useState(null)
+  const [focusEvidenceState, setFocusEvidenceState] = useState(null)
+
+  useEffect(() => {
+    const token = evidenceSelectionRequest?.token
+    if (!token) return undefined
+
+    let clearTimer
+    const frameId = requestAnimationFrame(() => {
+      if (evidenceSelectionRequest.indicatorId) {
+        setSelectedId(evidenceSelectionRequest.indicatorId)
+        setMobileDetailOpen(true)
+      }
+      if (evidenceSelectionRequest.evidenceText) {
+        setFocusEvidenceState({
+          text: evidenceSelectionRequest.evidenceText,
+          token,
+        })
+        setSemanticPassageBanner(null)
+        clearTimer = setTimeout(() => setFocusEvidenceState(null), 3500)
+      } else if (evidenceSelectionRequest.semanticChunkText) {
+        setFocusEvidenceState(null)
+        setSemanticPassageBanner({
+          text: evidenceSelectionRequest.semanticChunkText,
+          token,
+        })
+      }
+    })
+
+    return () => {
+      cancelAnimationFrame(frameId)
+      if (clearTimer) clearTimeout(clearTimer)
+    }
+  }, [evidenceSelectionRequest])
 
   const activeId = selectedId || selectedIndicatorId || 'B7'
 
@@ -213,12 +250,34 @@ export function EvidenceExplorerView({
               </button>
             )}
 
+            {semanticPassageBanner?.text && (
+              <div className="card semantic-passage-banner search-highlight-target" role="region" aria-label="Matched Policy Passage">
+                <div className="semantic-passage-banner-header">
+                  <div className="semantic-passage-banner-title">
+                    <Sparkles size={14} aria-hidden="true" />
+                    <span>Matched Policy Passage</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="semantic-passage-dismiss-btn"
+                    onClick={() => setSemanticPassageBanner(null)}
+                    aria-label="Dismiss highlighted passage"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+                <p className="semantic-passage-banner-text">{semanticPassageBanner.text}</p>
+              </div>
+            )}
+
             <EvidenceViewer
               indicator={currentIndicator}
               hasAnalysis={hasAnalysis}
               documentFilename={currentPolicyFilename}
               uploadedFile={uploadedFile}
               chunks={analysis?.chunks || []}
+              focusEvidenceText={focusEvidenceState?.text || null}
+              focusToken={focusEvidenceState?.token || null}
               onSelectRelatedIndicator={(id) => {
                 setSelectedId(id)
                 window.scrollTo({ top: 0, behavior: 'smooth' })
