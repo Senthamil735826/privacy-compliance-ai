@@ -20,19 +20,35 @@ import {
   classifyEvidenceQuality,
   performConsistencyVerification,
 } from '../data/indicatorsData'
+import { SectionAuditReport } from '../components/SectionAuditReport'
+import { PrintableRiskReport } from '../components/PrintableRiskReport'
+import { estimatePrivacyRiskFromFindings } from '../data/privacyRiskEstimator'
+import { buildAuditRiskReportData, downloadAuditRiskPdf } from '../data/privacyRiskReportBuilder'
 
 export function AuditReportsView({
   analysis,
   activeDocumentName,
+  activeLibraryEntry = null,
   onNavigate,
 }) {
-  const meta = analysis?.document?.metadata || {
-    policy_name: activeDocumentName || 'sample_privacy_policy.pdf',
-    organization: 'Example Digital Services Pvt.',
-    version: '1.0',
-    effective_date: 'January 1, 2026',
-    last_updated: 'September 1, 2026',
-  }
+  const hasAnalysis = Boolean(analysis && Array.isArray(analysis.indicators) && analysis.indicators.length > 0)
+
+  const privacyRisk = useMemo(() => {
+    if (!hasAnalysis) return null
+    return estimatePrivacyRiskFromFindings(analysis.indicators)
+  }, [hasAnalysis, analysis])
+
+  const riskReportData = useMemo(() => {
+    if (!hasAnalysis) return null
+    return buildAuditRiskReportData({
+      analysis,
+      activeDocumentName,
+      activeLibraryEntry,
+      privacyRisk,
+    })
+  }, [hasAnalysis, analysis, activeDocumentName, activeLibraryEntry, privacyRisk])
+
+  const meta = analysis?.document?.metadata || {}
 
   const indicatorsMap = useMemo(() => {
     if (!analysis?.indicators) return {}
@@ -187,20 +203,58 @@ export function AuditReportsView({
     window.print()
   }
 
+  function handleDownloadPdf() {
+    if (riskReportData) {
+      downloadAuditRiskPdf(riskReportData)
+    }
+  }
+
+  if (!hasAnalysis) {
+    return (
+      <div className="view-container audit-report-container">
+        <div className="view-header no-print">
+          <div>
+            <div className="view-header-badge">Statutory Audit Deliverable</div>
+            <h1 className="view-title">Audit Reports</h1>
+            <p className="view-subtitle">
+              Generate a printable and downloadable PDF Privacy Risk Audit Report from any completed audit.
+            </p>
+          </div>
+        </div>
+        <div className="card overview-empty-state" style={{ padding: '40px 24px', textAlign: 'center' }}>
+          <div className="overview-empty-icon" style={{ margin: '0 auto 14px' }}>
+            <FileCheck size={36} style={{ color: 'var(--accent-primary)' }} />
+          </div>
+          <h3 className="overview-empty-title">No Completed Audit Loaded</h3>
+          <p className="overview-empty-desc" style={{ maxWidth: '540px', margin: '0 auto 20px' }}>
+            Complete an audit in Overview or open a saved audit from Policy Library to view, print, or download its PDF report.
+          </p>
+          <div className="overview-empty-actions" style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn--primary" onClick={() => onNavigate('overview')}>
+              <span>Go to Overview</span>
+            </button>
+            <button type="button" className="btn btn--secondary" onClick={() => onNavigate('library')}>
+              <span>Open Policy Library</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="view-container audit-report-container">
       {/* Header Banner */}
       <div className="view-header no-print">
         <div>
           <div className="view-header-badge">Statutory Audit Deliverable</div>
-          <h1 className="view-title">Final Statutory Compliance Audit Report</h1>
+          <h1 className="view-title">Privacy Risk &amp; Compliance Audit Report</h1>
           <p className="view-subtitle">
-            Comprehensive audit report documenting 7 primary categories, 40 secondary indicators, evidence quality,
-            TCAM adaptive routing allocations, multi-agent consensus findings, and PIPL legal mapping.
+            Clean, printable, and downloadable PDF risk report plus full statutory compliance breakdown based strictly on submitted material.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <button
             type="button"
             className="btn btn--secondary btn--sm"
@@ -223,30 +277,49 @@ export function AuditReportsView({
 
           <button
             type="button"
-            className="btn btn--primary btn--sm"
+            className="btn btn--secondary btn--sm"
             onClick={handlePrint}
-            title="Print or Save as PDF"
+            title="Print Privacy Risk Audit Report"
           >
             <Printer size={14} />
-            <span>Print / Save PDF</span>
+            <span>Print Report</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={handleDownloadPdf}
+            title="Download clean PDF Privacy Risk Report"
+          >
+            <Download size={14} />
+            <span>Download PDF Report</span>
           </button>
         </div>
       </div>
 
+      {/* Primary Printable & Downloadable 5-Section Privacy Risk Report */}
+      {riskReportData && (
+        <div className="card" style={{ marginBottom: '24px', padding: '24px' }}>
+          <PrintableRiskReport reportData={riskReportData} />
+        </div>
+      )}
+
       {/* Printable Report Header */}
-      <div className="card report-meta-card" style={{ marginBottom: '24px' }}>
+      <div className="card report-meta-card no-print" style={{ marginBottom: '24px' }}>
         <div style={{ padding: '24px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
             <div>
               <div style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--accent-primary)', marginBottom: '4px' }}>
-                PRIVACY COMPLIANCE AUDIT REPORT • IEEE 2026 BENCHMARK
+                STATUTORY COMPLIANCE BREAKDOWN
               </div>
               <h2 style={{ margin: 0, fontSize: '22px', fontWeight: 800 }}>
-                {meta.policy_name || activeDocumentName || 'Sample IoT Privacy Policy'}
+                {riskReportData?.auditName || activeDocumentName || 'Privacy Policy Audit'}
               </h2>
-              <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Data Controller Entity: <strong>{meta.organization || 'Example Digital Services Pvt.'}</strong>
-              </div>
+              {riskReportData?.profile?.companyName && (
+                <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Organization: <strong>{riskReportData.profile.companyName}</strong>
+                </div>
+              )}
             </div>
 
             <div style={{ textAlign: 'right' }}>
@@ -254,7 +327,7 @@ export function AuditReportsView({
                 {summary.gaps === 0 ? 'Fully Compliant' : 'Conditional — Statutory Gaps Identified'}
               </span>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '6px' }}>
-                Generated: {new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+                Audit Date: {riskReportData?.auditDate}
               </div>
             </div>
           </div>
@@ -262,32 +335,32 @@ export function AuditReportsView({
           <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '20px 0' }} />
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px' }}>
-            <div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Version</div>
-              <div style={{ fontSize: '14px', fontWeight: 600 }}>{meta.version || '1.0'}</div>
-            </div>
-            <div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Effective Date</div>
-              <div style={{ fontSize: '14px', fontWeight: 600 }}>{meta.effective_date || 'January 1, 2026'}</div>
-            </div>
-            <div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Last Revision</div>
-              <div style={{ fontSize: '14px', fontWeight: 600 }}>{meta.last_updated || 'September 1, 2026'}</div>
-            </div>
+            {riskReportData?.profile?.version && (
+              <div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Version</div>
+                <div style={{ fontSize: '14px', fontWeight: 600 }}>{riskReportData.profile.version}</div>
+              </div>
+            )}
+            {riskReportData?.profile?.policyDate && (
+              <div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Policy Date</div>
+                <div style={{ fontSize: '14px', fontWeight: 600 }}>{riskReportData.profile.policyDate}</div>
+              </div>
+            )}
             <div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Pages Extracted</div>
-              <div style={{ fontSize: '14px', fontWeight: 600 }}>{analysis?.document?.total_pages || 2} Pages</div>
+              <div style={{ fontSize: '14px', fontWeight: 600 }}>{analysis?.document?.total_pages ?? 0} Pages</div>
             </div>
             <div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Indexed Chunks</div>
-              <div style={{ fontSize: '14px', fontWeight: 600 }}>{analysis?.document?.total_chunks || 10} Chunks</div>
+              <div style={{ fontSize: '14px', fontWeight: 600 }}>{analysis?.document?.total_chunks ?? 0} Chunks</div>
             </div>
           </div>
         </div>
       </div>
 
       {/* Executive Scorecard Grid */}
-      <div className="stat-grid" style={{ marginBottom: '24px' }}>
+      <div className="stat-grid no-print" style={{ marginBottom: '24px' }}>
         <div className="card stat-card">
           <div className="stat-label">Statutory Coverage</div>
           <div className="stat-value" style={{ color: 'var(--accent-primary)' }}>{summary.coverage}%</div>
@@ -295,12 +368,13 @@ export function AuditReportsView({
         </div>
 
         <div className="card stat-card">
-          <div className="stat-label">Evidence Quality Ratio</div>
+          <div className="stat-label">Privacy Topics Found</div>
           <div className="stat-value" style={{ color: 'var(--color-success)' }}>
-            {summary.quality.strong + summary.quality.medium} / {summary.total}
+            {summary.quality.strong + summary.quality.medium + summary.quality.weak} of {summary.total}
           </div>
           <div className="stat-desc">
-            {summary.quality.strong} Strong, {summary.quality.medium} Medium, {summary.quality.weak} Weak, {summary.quality.missing} Missing
+            We found policy text related to {summary.quality.strong + summary.quality.medium + summary.quality.weak} of the {summary.total} topics checked.
+            {' '}({summary.quality.strong} Strong, {summary.quality.medium} Medium, {summary.quality.weak} Weak, {summary.quality.missing} Not found)
           </div>
         </div>
 
@@ -325,7 +399,7 @@ export function AuditReportsView({
       </div>
 
       {/* 7 Primary Categories Breakdown */}
-      <div className="card" style={{ marginBottom: '24px' }}>
+      <div className="card no-print" style={{ marginBottom: '24px' }}>
         <div className="card-header">
           <h3 className="card-title" style={{ margin: 0 }}>7 Primary Indicator Categories Assessment</h3>
         </div>
@@ -369,7 +443,7 @@ export function AuditReportsView({
       </div>
 
       {/* Full 40-Indicator Statutory Audit Table */}
-      <div className="card table-card" style={{ marginBottom: '24px' }}>
+      <div className="card table-card no-print" style={{ marginBottom: '24px' }}>
         <div className="card-header">
           <h3 className="card-title" style={{ margin: 0 }}>40 Secondary Indicators Detailed Audit Ledger</h3>
         </div>
@@ -422,7 +496,7 @@ export function AuditReportsView({
                       <span className={`badge ${qualityBadgeClass}`}>{ind.evidence_quality}</span>
                     </td>
                     <td>
-                      <span style={{ fontFamily: 'monospace' }}>{ind.tcam.complexity_score.toFixed(4)}</span>
+                      <span style={{ fontFamily: 'var(--font-mono)' }}>{ind.tcam.complexity_score.toFixed(4)}</span>
                     </td>
                     <td>
                       <span className="badge badge--neutral">
@@ -445,7 +519,7 @@ export function AuditReportsView({
       </div>
 
       {/* Rectification & Risk Roadmap */}
-      <div className="card" style={{ marginBottom: '24px' }}>
+      <div className="card no-print" style={{ marginBottom: '24px' }}>
         <div className="card-header">
           <h3 className="card-title" style={{ margin: 0 }}>Statutory Gap Rectification Roadmap</h3>
         </div>
@@ -488,6 +562,13 @@ export function AuditReportsView({
           </div>
         </div>
       </div>
+
+      {/* Section-by-Section Policy Report */}
+      {analysis?.indicators?.length > 0 && (
+        <div className="no-print">
+          <SectionAuditReport analysis={analysis} filename={activeDocumentName} />
+        </div>
+      )}
     </div>
   )
 }

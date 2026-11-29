@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   UploadCloud,
   BookOpen,
@@ -22,24 +22,162 @@ import {
   Layers as LayersIcon,
   Play,
   RotateCw,
+  Eye,
+  Download,
+  Printer,
 } from 'lucide-react'
 import { PRIMARY_CATEGORIES, PRIMARY_MAP } from '../data/indicatorsData'
+import { estimatePrivacyRiskFromFindings } from '../data/privacyRiskEstimator'
+import { buildAuditRiskReportData, downloadAuditRiskPdf } from '../data/privacyRiskReportBuilder'
+import { PdfViewerModal } from '../components/PdfViewerModal'
+import { PrintableRiskReport } from '../components/PrintableRiskReport'
+
+function formatReadableDocName(name) {
+  if (!name || typeof name !== 'string' || !name.includes('_')) return name
+  const parts = name.split('_')
+  return parts.map((part, idx) => (
+    <React.Fragment key={idx}>
+      {idx > 0 && (
+        <>
+          _<wbr />
+        </>
+      )}
+      {part}
+    </React.Fragment>
+  ))
+}
 
 export function OverviewView({
   analysis,
   activeDocumentName,
   onNavigate,
   onLoadSample,
+  onStartNewAudit,
   loadingSample = false,
   file,
   onSelectFile,
   onAnalyze,
+  onAnalyzeText,
   loading = false,
   error = '',
+  auditCompletedToken = 0,
+  activeLibraryEntry = null,
+  isOpenedFromLibrary = false,
+  onClearOpenedFromLibrary,
   onResetFile,
 }) {
   const fileInputRef = useRef(null)
+  const auditBoxRef = useRef(null)
+  const dropzoneRef = useRef(null)
+  const auditNameInputRef = useRef(null)
+  const pasteTextareaRef = useRef(null)
+  const metricsColRef = useRef(null)
+  const [desktopRowHeight, setDesktopRowHeight] = useState(null)
   const [isDragging, setIsDragging] = useState(false)
+  const [inputMode, setInputMode] = useState('file') // 'file' | 'text'
+  const [pastedText, setPastedText] = useState('')
+  const [auditName, setAuditName] = useState('')
+  const [localError, setLocalError] = useState('')
+  const [readyMessage, setReadyMessage] = useState('')
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null)
+  const [showPdfPreview, setShowPdfPreview] = useState(true)
+  const [pdfModalOpen, setPdfModalOpen] = useState(false)
+
+  const isSelectedPdf = Boolean(file && file.name?.toLowerCase().endsWith('.pdf'))
+  const showingLibraryAudit = Boolean(
+    isOpenedFromLibrary && activeLibraryEntry && !file && !pastedText.trim()
+  )
+  const libraryPdfFile =
+    showingLibraryAudit &&
+    activeLibraryEntry?.name?.toLowerCase().endsWith('.pdf') &&
+    (activeLibraryEntry?.fileObject instanceof File || activeLibraryEntry?.fileObject instanceof Blob)
+      ? activeLibraryEntry.fileObject
+      : null
+  const [libraryPdfUrl, setLibraryPdfUrl] = useState(null)
+
+  useEffect(() => {
+    if (!libraryPdfFile) {
+      setLibraryPdfUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(libraryPdfFile)
+    setLibraryPdfUrl(url)
+    return () => {
+      URL.revokeObjectURL(url)
+    }
+  }, [libraryPdfFile])
+
+  useEffect(() => {
+    if (auditCompletedToken > 0) {
+      setPastedText('')
+      setAuditName('')
+      setLocalError('')
+      setShowPdfPreview(false)
+      setPdfModalOpen(false)
+      setReadyMessage('Ready for another audit.')
+    }
+  }, [auditCompletedToken])
+
+  useEffect(() => {
+    if (!isSelectedPdf || !(file instanceof File || file instanceof Blob)) {
+      setPdfPreviewUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPdfPreviewUrl(url)
+    setShowPdfPreview(true)
+    return () => {
+      URL.revokeObjectURL(url)
+    }
+  }, [file, isSelectedPdf])
+
+  useEffect(() => {
+    const el = metricsColRef.current
+    if (!el || typeof window === 'undefined') return undefined
+
+    const mq = window.matchMedia('(min-width: 961px)')
+    let frameId = null
+
+    const syncHeight = () => {
+      if (frameId) cancelAnimationFrame(frameId)
+      frameId = requestAnimationFrame(() => {
+        if (!mq.matches) {
+          setDesktopRowHeight((prev) => (prev !== null ? null : prev))
+          return
+        }
+        const h = Math.round(el.getBoundingClientRect().height)
+        if (h > 0) {
+          setDesktopRowHeight((prev) => (prev === null || Math.abs(prev - h) > 1 ? h : prev))
+        }
+      })
+    }
+
+    syncHeight()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncHeight) : null
+    if (observer) observer.observe(el)
+    mq.addEventListener('change', syncHeight)
+    window.addEventListener('resize', syncHeight)
+
+    return () => {
+      if (frameId) cancelAnimationFrame(frameId)
+      if (observer) observer.disconnect()
+      mq.removeEventListener('change', syncHeight)
+      window.removeEventListener('resize', syncHeight)
+    }
+  }, [])
+
+  useEffect(() => {
+    const el = pasteTextareaRef.current
+    if (!el || typeof window === 'undefined') return
+    const isDesktop = window.matchMedia('(min-width: 961px)').matches
+    if (isDesktop && !pastedText) {
+      el.style.height = ''
+      return
+    }
+    el.style.height = 'auto'
+    const nextHeight = Math.min(Math.max(el.scrollHeight, 76), 260)
+    el.style.height = `${nextHeight}px`
+  }, [pastedText, showingLibraryAudit])
 
   const summary = analysis?.compliance_summary
   const indicators = analysis?.indicators || []
@@ -59,18 +197,55 @@ export function OverviewView({
   function handleDrop(e) {
     e.preventDefault()
     setIsDragging(false)
+    setLocalError('')
+    setReadyMessage('')
     const droppedFile = e.dataTransfer.files?.[0]
     if (droppedFile && onSelectFile) {
-      onSelectFile(droppedFile)
+      onSelectFile(droppedFile, false)
     }
   }
 
   function handleFileInputChange(e) {
+    setLocalError('')
+    setReadyMessage('')
     const selectedFile = e.target.files?.[0]
     if (selectedFile && onSelectFile) {
-      onSelectFile(selectedFile)
+      onSelectFile(selectedFile, false)
     }
     e.target.value = ''
+  }
+
+  const hasFile = Boolean(file)
+  const trimmedText = pastedText.trim()
+  const hasText = Boolean(trimmedText)
+  const pastedWordCount = trimmedText ? trimmedText.split(/\s+/).length : 0
+  const isOverWordLimit = pastedWordCount > 10000
+  const hasBothInputs = hasFile && hasText
+
+  function handleStartClick() {
+    setLocalError('')
+    if (!hasFile && !hasText) {
+      setLocalError('Please upload a policy file or paste policy text before starting the audit.')
+      return
+    }
+    if (isOverWordLimit) {
+      setLocalError('Pasted text exceeds the 10,000-word limit. Please shorten it to 10,000 words or fewer.')
+      return
+    }
+    if (hasFile) {
+      if (onAnalyze) {
+        onAnalyze(file, hasText ? pastedText : '')
+      }
+      return
+    }
+    if (!auditName.trim()) {
+      setLocalError('Please enter an audit name before starting.')
+      auditNameInputRef.current?.focus()
+      return
+    }
+    if (onAnalyzeText) {
+      onAnalyzeText(pastedText, auditName.trim())
+    }
   }
 
   function formatFileSize(bytes) {
@@ -98,29 +273,57 @@ export function OverviewView({
   const extractedEffectiveDate = cleanMetaValue(meta.effective_date)
   const extractedVersion = cleanMetaValue(meta.version)
 
-  // Main document title: Filename of the loaded PDF
-  const displayedTitle = file?.name || activeDocumentName || analysis?.document?.filename || 'sample_privacy_policy.pdf'
+  // Main document title: Filename of the completed audit
+  const displayedTitle = activeDocumentName || analysis?.document?.filename || 'Privacy Policy'
 
-  // Summary Metrics
-  const totalIndicators = summary?.total_indicators || 40
-  const matchedIndicators = summary?.matched || 0
-  const missingIndicators = summary?.not_matched || (hasAnalysis ? totalIndicators - matchedIndicators : 0)
-  const coveragePercent = summary?.coverage ? `${summary.coverage}%` : (hasAnalysis ? `${Math.round((matchedIndicators / totalIndicators) * 100)}%` : '0%')
+  // Summary Metrics (derived strictly from completed audit, preserved while a new audit runs)
+  const auditReady = hasAnalysis
+  const totalIndicators = summary?.total_indicators ?? indicators.length
+  const matchedIndicators = summary?.matched ?? indicators.filter((ind) => ind.matched).length
+  const missingIndicators = summary?.not_matched ?? (auditReady ? totalIndicators - matchedIndicators : 0)
+  const coveragePercent =
+    summary?.coverage !== undefined && summary?.coverage !== null
+      ? `${summary.coverage}%`
+      : auditReady && totalIndicators > 0
+      ? `${Math.round((matchedIndicators / totalIndicators) * 100)}%`
+      : null
 
-  // Quality distribution
-  const qualityDist = summary?.quality_distribution || {
-    Strong: 3,
-    Medium: 24,
-    Weak: 8,
-    Missing: 5,
-  }
+  // Quality distribution computed from completed audit
+  const qualityDist = useMemo(() => {
+    if (!auditReady) return null
+    if (summary?.quality_distribution) {
+      return summary.quality_distribution
+    }
+    const counts = { Strong: 0, Medium: 0, Weak: 0, Missing: 0 }
+    indicators.forEach((ind) => {
+      const q = ind.evidence_quality || (ind.matched ? 'Medium' : 'Missing')
+      if (counts[q] !== undefined) counts[q]++
+    })
+    return counts
+  }, [auditReady, summary, indicators])
+
+  const evidenceFoundCount = qualityDist
+    ? (qualityDist.Strong || 0) + (qualityDist.Medium || 0) + (qualityDist.Weak || 0)
+    : 0
+
+  // Practice-based Estimated Privacy Risk (independent of TCAM, coverage, or missing counts)
+  const privacyRisk = useMemo(() => {
+    if (!auditReady) return null
+    return estimatePrivacyRiskFromFindings(indicators)
+  }, [auditReady, indicators])
+
+  const riskReportData = useMemo(() => {
+    if (!auditReady) return null
+    return buildAuditRiskReportData({
+      analysis,
+      activeDocumentName,
+      activeLibraryEntry,
+      privacyRisk,
+    })
+  }, [auditReady, analysis, activeDocumentName, activeLibraryEntry, privacyRisk])
 
   // Budget distribution
-  const budgetDist = summary?.tcam_budget_distribution || {
-    '1': 13,
-    '3': 25,
-    '5': 2,
-  }
+  const budgetDist = summary?.tcam_budget_distribution || null
 
   // Group by primary indicator (A1-A7)
   const categoryStats = useMemo(() => {
@@ -140,7 +343,7 @@ export function OverviewView({
   return (
     <div className="view-container">
       {/* Header Banner */}
-      <div className="view-header">
+      <div className="view-header no-print">
         <div>
           <div className="view-header-badge">Automated Compliance Platform</div>
           <h1 className="view-title">Privacy Compliance Intelligence</h1>
@@ -151,18 +354,31 @@ export function OverviewView({
         </div>
 
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          {onLoadSample && (
-            <button
-              type="button"
-              className="btn btn--secondary"
-              onClick={onLoadSample}
-              disabled={loadingSample}
-              title="Load and audit the canonical benchmark sample IoT privacy policy"
-            >
-              <RotateCw size={15} className={loadingSample ? 'spin-animation' : ''} />
-              <span>{loadingSample ? 'Loading Benchmark...' : 'Load Sample IoT Policy'}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => {
+              setPastedText('')
+              setAuditName('')
+              setLocalError('')
+              setReadyMessage('')
+              setShowPdfPreview(false)
+              setPdfModalOpen(false)
+              if (onStartNewAudit) {
+                onStartNewAudit()
+              } else if (onResetFile) {
+                onResetFile()
+              }
+              auditBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              setTimeout(() => {
+                dropzoneRef.current?.focus()
+              }, 150)
+            }}
+            title="Start a fresh privacy policy audit"
+          >
+            <RotateCw size={15} />
+            <span>Start New Audit</span>
+          </button>
 
           <button
             type="button"
@@ -176,14 +392,22 @@ export function OverviewView({
       </div>
 
       {/* Two-Column Audit Workspace: Upload on Left, Metrics on Right */}
-      <div className="overview-two-col">
+      <div className="overview-two-col no-print">
         {/* Left Side: Policy Document Audit Card */}
-        <div className="card overview-upload-card">
+        <div
+          ref={auditBoxRef}
+          className="card overview-upload-card"
+          style={
+            showingLibraryAudit && desktopRowHeight
+              ? { maxHeight: `${Math.max(desktopRowHeight, 360)}px` }
+              : undefined
+          }
+        >
           <div className="overview-upload-header">
             <div>
               <h2 className="overview-upload-title">Policy Document Audit</h2>
               <p className="overview-upload-subtitle">
-                Select or drop a privacy policy PDF to initiate an automated compliance evaluation.
+                Upload a privacy policy file or paste the policy text below to start an audit.
               </p>
             </div>
             {hasAnalysis && (
@@ -193,96 +417,492 @@ export function OverviewView({
             )}
           </div>
 
-          {/* Hidden File Input filtered to PDF */}
+          {/* Hidden File Input */}
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,application/pdf"
+            accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,image/png,image/jpeg"
             onChange={handleFileInputChange}
             style={{ display: 'none' }}
           />
 
-          {/* Dropzone / Selection Area (Drag and Drop preserved) */}
-          <div
-            className={`overview-dropzone ${isDragging ? 'overview-dropzone--dragging' : ''} ${file ? 'overview-dropzone--has-file' : ''}`}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onClick={() => !file && fileInputRef.current?.click()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if ((e.key === 'Enter' || e.key === ' ') && !file) {
-                fileInputRef.current?.click()
-              }
-            }}
-          >
-            {file ? (
-              <div className="overview-file-selected">
-                <div className="overview-file-icon-wrap">
-                  <FileText size={26} className="overview-file-icon" />
-                </div>
-                <div className="overview-file-info">
-                  <div className="overview-file-name" title={file.name}>
-                    {file.name}
+          {showingLibraryAudit ? (
+            <div className="overview-library-audit-body">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  padding: '12px 14px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-card-elevated)',
+                  border: '1px solid var(--border-color)',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 200px' }}>
+                  <FileText size={22} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 600,
+                        fontSize: '0.9rem',
+                        color: 'var(--text-primary)',
+                        overflowWrap: 'break-word',
+                        wordBreak: 'normal',
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      {formatReadableDocName(activeLibraryEntry.name)}
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginTop: '4px' }}>
+                      <span className="badge badge--neutral">
+                        {activeLibraryEntry.sourceType === 'text'
+                          ? 'Pasted Text'
+                          : activeLibraryEntry.name?.toLowerCase().endsWith('.pdf')
+                          ? 'PDF Document'
+                          : (activeLibraryEntry.sourceType || 'Document').toUpperCase()}
+                      </span>
+                      <span className="badge badge--success">Audit Complete</span>
+                    </div>
                   </div>
-                  <div className="overview-file-meta">
-                    <span>{formatFileSize(file.size)}</span>
-                    <span className="overview-file-dot">•</span>
-                    <span className="text-success" style={{ fontWeight: 600 }}>
-                      {loading ? 'Evaluating...' : 'Ready for Audit'}
-                    </span>
-                  </div>
                 </div>
+
                 <button
                   type="button"
-                  className="btn btn--secondary btn--sm overview-file-change-btn"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    fileInputRef.current?.click()
+                  className="btn btn--secondary btn--sm"
+                  onClick={() => {
+                    if (onClearOpenedFromLibrary) onClearOpenedFromLibrary()
                   }}
-                  title="Choose a different document"
-                  disabled={loading}
                 >
-                  Change
+                  Start Another Audit
                 </button>
               </div>
-            ) : (
-              <div className="overview-dropzone-prompt">
-                <div className="overview-dropzone-icon">
-                  <UploadCloud size={30} />
+
+              {/* PDF Preview for Library PDF Audits */}
+              {activeLibraryEntry.name?.toLowerCase().endsWith('.pdf') && (
+                libraryPdfUrl ? (
+                  <div className="overview-preview-panel">
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                        padding: '8px 12px',
+                        borderBottom: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          flex: '1 1 180px',
+                          minWidth: 0,
+                          overflowWrap: 'break-word',
+                          wordBreak: 'normal',
+                        }}
+                      >
+                        <Eye size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+                        <span>PDF Preview: {formatReadableDocName(activeLibraryEntry.name)}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn--secondary btn--sm"
+                        onClick={() => setPdfModalOpen(true)}
+                      >
+                        Expand
+                      </button>
+                    </div>
+                    <div className="overview-pdf-preview-frame-wrap">
+                      <object
+                        data={`${libraryPdfUrl}#page=1&view=FitH`}
+                        type="application/pdf"
+                        aria-label={`Preview of ${activeLibraryEntry.name}`}
+                        className="overview-pdf-preview-frame"
+                      >
+                        <iframe
+                          src={`${libraryPdfUrl}#page=1&view=FitH`}
+                          title={`Preview of ${activeLibraryEntry.name}`}
+                          className="overview-pdf-preview-frame"
+                        />
+                      </object>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-card-elevated)',
+                      border: '1px solid var(--border-color)',
+                      fontSize: '13px',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    The original PDF file is not available in this browser session. Saved audit results and report remain accessible below.
+                  </div>
+                )
+              )}
+
+              {/* Saved Text Preview for Text Audits */}
+              {(activeLibraryEntry.sourceType === 'text' || Boolean(activeLibraryEntry.pastedText)) && (
+                activeLibraryEntry.pastedText ? (
+                  <div className="overview-preview-panel">
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        borderBottom: '1px solid var(--border-subtle)',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      Submitted Policy Text
+                    </div>
+                    <div
+                      className="overview-submitted-text-body"
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Submitted Policy Text"
+                    >
+                      {activeLibraryEntry.pastedText}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-card-elevated)',
+                      border: '1px solid var(--border-color)',
+                      fontSize: '13px',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    The original pasted text is not available. Saved audit results and report remain accessible below.
+                  </div>
+                )
+              )}
+            </div>
+          ) : (
+            <>
+          {/* Option 1: Upload a file */}
+          <div style={{ marginBottom: '12px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '6px' }}>
+              1. Upload a file (optional)
+            </div>
+            <div
+              ref={dropzoneRef}
+              className={`overview-dropzone ${isDragging ? 'overview-dropzone--dragging' : ''} ${file ? 'overview-dropzone--has-file' : ''}`}
+              style={{ padding: '14px' }}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              onClick={() => !file && fileInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && !file) {
+                  fileInputRef.current?.click()
+                }
+              }}
+            >
+              {file ? (
+                <div className="overview-file-selected">
+                  <div className="overview-file-icon-wrap">
+                    <FileText size={24} className="overview-file-icon" />
+                  </div>
+                  <div className="overview-file-info">
+                    <div className="overview-file-name" title={file.name}>
+                      {formatReadableDocName(file.name)}
+                    </div>
+                    <div className="overview-file-meta">
+                      {file.size > 0 && (
+                        <>
+                          <span>{formatFileSize(file.size)}</span>
+                          <span className="overview-file-dot">•</span>
+                        </>
+                      )}
+                      <span style={{ color: loading ? 'var(--accent-primary)' : 'var(--color-success)', fontWeight: 600 }}>
+                        {loading ? 'Analyzing' : 'Ready to audit'}
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--sm overview-file-change-btn"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        fileInputRef.current?.click()
+                      }}
+                      title="Choose a different document"
+                      disabled={loading}
+                    >
+                      Change
+                    </button>
+                    {onResetFile && (
+                      <button
+                        type="button"
+                        className="btn btn--outline-sm"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setLocalError('')
+                          onResetFile()
+                        }}
+                        title="Clear selected file"
+                        disabled={loading}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="overview-dropzone-text">
-                  <strong>Click to browse</strong> or drag &amp; drop policy PDF
+              ) : (
+                <div className="overview-dropzone-prompt">
+                  <div className="overview-dropzone-icon">
+                    <UploadCloud size={26} />
+                  </div>
+                  <div className="overview-dropzone-text">
+                    <strong>Click to browse</strong> or drag &amp; drop a file
+                  </div>
+                  <div className="overview-dropzone-hint">
+                    Supports PDF, Word (.docx), text (.txt), and image (.png, .jpg) files
+                  </div>
                 </div>
-                <div className="overview-dropzone-hint">
-                  Supports text-based PDF documents
+              )}
+            </div>
+          </div>
+
+          {/* Inline PDF Preview (Edge & Chrome compatible) */}
+          {isSelectedPdf && pdfPreviewUrl && (
+            <div className="overview-preview-panel--inline">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '8px 12px',
+                  borderBottom: showPdfPreview ? '1px solid var(--border-subtle)' : 'none',
+                  gap: '8px',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                    flex: '1 1 180px',
+                    minWidth: 0,
+                    overflowWrap: 'break-word',
+                    wordBreak: 'normal',
+                  }}
+                >
+                  <Eye size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
+                  <span>PDF Preview: {formatReadableDocName(file.name)}</span>
                 </div>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    className="btn btn--outline-sm"
+                    onClick={() => setShowPdfPreview((prev) => !prev)}
+                  >
+                    {showPdfPreview ? 'Hide Preview' : 'Show Preview'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--sm"
+                    onClick={() => setPdfModalOpen(true)}
+                  >
+                    Expand
+                  </button>
+                </div>
+              </div>
+              {showPdfPreview && (
+                <div className="overview-pdf-preview-frame-wrap">
+                  <object
+                    data={`${pdfPreviewUrl}#page=1&view=FitH`}
+                    type="application/pdf"
+                    aria-label={`Preview of ${file.name}`}
+                    className="overview-pdf-preview-frame"
+                  >
+                    <iframe
+                      src={`${pdfPreviewUrl}#page=1&view=FitH`}
+                      title={`Preview of ${file.name}`}
+                      className="overview-pdf-preview-frame"
+                    />
+                  </object>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Option 2: Paste policy text */}
+          <div className="overview-paste-section">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <label htmlFor="overview-paste-policy" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                2. Or paste policy text (optional)
+              </label>
+              {pastedText && (
+                <button
+                  type="button"
+                  className="btn btn--outline-sm"
+                  onClick={() => {
+                    setPastedText('')
+                    setLocalError('')
+                  }}
+                  disabled={loading}
+                >
+                  Clear Text
+                </button>
+              )}
+            </div>
+            <textarea
+              ref={pasteTextareaRef}
+              id="overview-paste-policy"
+              className="overview-paste-textarea"
+              value={pastedText}
+              onChange={(e) => {
+                setPastedText(e.target.value)
+                if (localError) setLocalError('')
+                if (readyMessage) setReadyMessage('')
+              }}
+              placeholder="Paste privacy policy text here if you don't have a file..."
+              rows={3}
+              disabled={loading}
+              style={{
+                width: '100%',
+                overflowY: 'auto',
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--border-color)',
+                background: 'var(--bg-input)',
+                color: 'var(--text-primary)',
+                fontSize: '0.875rem',
+                lineHeight: 1.5,
+                resize: 'vertical',
+              }}
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
+              <span style={{ color: isOverWordLimit ? 'var(--color-error)' : 'var(--text-muted)', fontWeight: isOverWordLimit ? 600 : 400 }}>
+                {pastedWordCount.toLocaleString()} / 10,000 words
+                {isOverWordLimit ? ' — exceeds 10,000-word limit' : ''}
+              </span>
+              {!hasFile && hasText && (
+                <span style={{ color: loading ? 'var(--accent-primary)' : 'var(--color-success)', fontWeight: 600 }}>
+                  {loading ? 'Analyzing' : 'Ready to audit'}
+                </span>
+              )}
+            </div>
+
+            {hasText && !hasFile && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>
+                <label htmlFor="overview-audit-name" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Audit Name (required for text-only audits)
+                </label>
+                <input
+                  ref={auditNameInputRef}
+                  id="overview-audit-name"
+                  type="text"
+                  value={auditName}
+                  onChange={(e) => {
+                    setAuditName(e.target.value)
+                    if (localError) setLocalError('')
+                  }}
+                  placeholder="e.g., Smart Home App Privacy Policy"
+                  disabled={loading}
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-color)',
+                    background: 'var(--bg-input)',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.875rem',
+                  }}
+                />
               </div>
             )}
           </div>
 
-          {/* Error Message Alert (if any) */}
-          {error && (
-            <div className="overview-upload-error" role="alert">
-              <AlertCircle size={16} />
-              <span>{error}</span>
+          {/* Info note when both file and pasted text are provided */}
+          {hasBothInputs && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                padding: '10px 12px',
+                marginBottom: '12px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-card-elevated)',
+                border: '1px solid var(--border-color)',
+                fontSize: '12px',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span>
+                <strong style={{ color: 'var(--text-primary)' }}>Combined audit:</strong> Both{' '}
+                <strong>{file.name}</strong> and your pasted text will be analyzed together, and findings will track their source.
+              </span>
+              <span style={{ color: loading ? 'var(--accent-primary)' : 'var(--color-success)', fontWeight: 600 }}>
+                {loading ? 'Analyzing' : 'Ready to audit'}
+              </span>
             </div>
           )}
 
-          {/* Action Row: Start Audit + Load PDF (changed from Load Sample) */}
+          {/* Ready for another audit banner */}
+          {readyMessage && !file && !pastedText && !localError && !error && !loading && (
+            <div
+              style={{
+                padding: '8px 12px',
+                marginBottom: '10px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--color-success-bg)',
+                border: '1px solid var(--color-success-border)',
+                color: 'var(--color-success-text)',
+                fontSize: '12px',
+                fontWeight: 600,
+              }}
+            >
+              {readyMessage}
+            </div>
+          )}
+
+          {/* Error Message Alert (if any) */}
+          {(localError || error) && (
+            <div className="overview-upload-error" role="alert">
+              <AlertCircle size={16} />
+              <span>{localError || error}</span>
+            </div>
+          )}
+
+          {/* Action Row */}
           <div className="overview-upload-actions">
             <button
               type="button"
               className="btn btn--primary"
-              onClick={onAnalyze}
-              disabled={!file || loading}
+              onClick={handleStartClick}
+              disabled={(!hasFile && !hasText) || isOverWordLimit || loading}
               style={{ flex: 1 }}
             >
               {loading ? (
                 <>
                   <RotateCw size={15} className="spin-animation" />
-                  <span>Analyzing Policy Document...</span>
+                  <span>Analyzing...</span>
                 </>
               ) : (
                 <>
@@ -297,27 +917,29 @@ export function OverviewView({
               className="btn btn--secondary"
               onClick={() => fileInputRef.current?.click()}
               disabled={loading}
-              title="Open file picker to select a PDF from your device"
+              title="Select a PDF, Word, text, or image file"
             >
               <UploadCloud size={14} />
-              <span>Load PDF</span>
+              <span>Load File</span>
             </button>
           </div>
+            </>
+          )}
         </div>
 
-        {/* Right Side: Key Audit Metrics (Statutory Coverage & Evidence Quality Ratio ONLY) */}
-        <div className="overview-metrics-col">
+        {/* Right Side: Key Audit Metrics (Statutory Coverage, Privacy Topics Found & Estimated Privacy Risk) */}
+        <div ref={metricsColRef} className="overview-metrics-col">
           {/* Statutory Coverage Card */}
           <div className="card stat-card overview-metric-card">
             <div>
               <div className="stat-label">Statutory Coverage</div>
-              <div className="stat-value" style={{ color: 'var(--accent-primary)' }}>
-                {hasAnalysis ? coveragePercent : '40 Indicators'}
+              <div className="stat-value" style={{ color: auditReady ? 'var(--accent-primary)' : 'var(--text-muted)' }}>
+                {auditReady ? coveragePercent : 'Pending'}
               </div>
               <div className="stat-desc">
-                {hasAnalysis
-                  ? `${matchedIndicators} of ${totalIndicators} statutory requirements matched (${coveragePercent})`
-                  : '40 statutory indicators defined across A1–A7 categories'}
+                {auditReady
+                  ? `Share of privacy topics covered in this policy (${matchedIndicators} of ${totalIndicators} found).`
+                  : 'How much of the privacy checklist is covered. Waiting for an audit to finish.'}
               </div>
             </div>
 
@@ -327,13 +949,13 @@ export function OverviewView({
                 <div
                   className="overview-metric-progress-fill"
                   style={{
-                    width: hasAnalysis ? coveragePercent : '0%',
+                    width: auditReady && coveragePercent ? coveragePercent : '0%',
                     backgroundColor:
-                      !hasAnalysis
+                      !auditReady
                         ? 'var(--border-color)'
-                        : (matchedIndicators / totalIndicators) >= 0.8
+                        : totalIndicators > 0 && matchedIndicators / totalIndicators >= 0.8
                         ? 'var(--color-success)'
-                        : (matchedIndicators / totalIndicators) >= 0.6
+                        : totalIndicators > 0 && matchedIndicators / totalIndicators >= 0.6
                         ? 'var(--color-warning)'
                         : 'var(--color-error)',
                   }}
@@ -342,66 +964,152 @@ export function OverviewView({
             </div>
           </div>
 
-          {/* Evidence Quality Ratio Card */}
+          {/* Privacy Topics Found Card */}
           <div className="card stat-card overview-metric-card">
             <div>
-              <div className="stat-label">Evidence Quality Ratio</div>
-              <div className="stat-value" style={{ color: 'var(--color-success)' }}>
-                {hasAnalysis ? `${qualityDist.Strong + qualityDist.Medium} / ${totalIndicators}` : '—'}
+              <div className="stat-label">Privacy Topics Found</div>
+              <div
+                className="stat-value"
+                style={{ color: auditReady ? 'var(--color-success)' : 'var(--text-muted)' }}
+              >
+                {auditReady && qualityDist ? `${evidenceFoundCount} of ${totalIndicators}` : 'Pending'}
               </div>
               <div className="stat-desc">
-                {hasAnalysis
-                  ? `${qualityDist.Strong} Strong, ${qualityDist.Medium} Medium, ${qualityDist.Weak} Weak, ${qualityDist.Missing} Missing`
-                  : 'Quality evaluated across extracted text passages upon audit'}
+                {auditReady && qualityDist
+                  ? `We found policy text related to ${evidenceFoundCount} of the ${totalIndicators} topics checked.`
+                  : 'How many privacy topics have related policy text. Waiting for an audit to finish.'}
               </div>
             </div>
 
             {/* Quality Distribution Badges */}
-            {hasAnalysis ? (
+            {auditReady && qualityDist ? (
               <div className="overview-quality-pills">
                 <span className="overview-quality-pill quality-strong">
-                  Strong: {qualityDist.Strong}
+                  Strong: {qualityDist.Strong || 0}
                 </span>
                 <span className="overview-quality-pill quality-medium">
-                  Medium: {qualityDist.Medium}
+                  Medium: {qualityDist.Medium || 0}
                 </span>
                 <span className="overview-quality-pill quality-weak">
-                  Weak: {qualityDist.Weak}
+                  Weak: {qualityDist.Weak || 0}
                 </span>
                 <span className="overview-quality-pill quality-missing">
-                  Missing: {qualityDist.Missing}
+                  Not found: {qualityDist.Missing || 0}
                 </span>
               </div>
             ) : (
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                Awaiting policy document ingestion
+                Audit pending — upload or select a policy to calculate
               </div>
             )}
+          </div>
+
+          {/* Separate Estimated Privacy Risk Card (based on described data-handling practices) */}
+          <div className="card stat-card overview-metric-card">
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div className="stat-label">Estimated Privacy Risk</div>
+                {auditReady && privacyRisk && (
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    {!privacyRisk.insufficient && (
+                      <span className={`badge ${privacyRisk.badgeClass}`}>{privacyRisk.label}</span>
+                    )}
+                    <span className={`badge ${privacyRisk.confidence.badgeClass}`}>
+                      {privacyRisk.confidence.label}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <div
+                className="stat-value"
+                style={{
+                  color: !auditReady
+                    ? 'var(--text-muted)'
+                    : privacyRisk?.insufficient
+                    ? 'var(--text-secondary)'
+                    : privacyRisk?.color || 'var(--text-muted)',
+                  fontSize: auditReady && privacyRisk?.insufficient ? '1.125rem' : undefined,
+                }}
+              >
+                {!auditReady
+                  ? 'Pending'
+                  : privacyRisk?.insufficient
+                  ? 'Not enough information to estimate'
+                  : `${privacyRisk.score} / 100`}
+              </div>
+              {auditReady && privacyRisk && !privacyRisk.insufficient && privacyRisk.reasons.length > 0 && (
+                <div
+                  role="region"
+                  aria-label="Estimated privacy risk reasons"
+                  tabIndex={0}
+                  style={{
+                    margin: '8px 0',
+                    maxHeight: '112px',
+                    overflowY: 'auto',
+                    WebkitOverflowScrolling: 'touch',
+                    scrollbarGutter: 'stable',
+                    padding: '6px 10px 6px 6px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-card-elevated)',
+                  }}
+                >
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: '18px',
+                      fontSize: '12px',
+                      color: 'var(--text-secondary)',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    {privacyRisk.reasons.map((reason, idx) => (
+                      <li key={idx} style={{ marginBottom: '4px' }}>
+                        {reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {auditReady && privacyRisk && privacyRisk.totalCount - privacyRisk.supportedCount > 0 && (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', marginBottom: '4px' }}>
+                  Information gap: {privacyRisk.totalCount - privacyRisk.supportedCount} of {privacyRisk.totalCount} topics had no clear policy text (reduces confidence only).
+                </div>
+              )}
+              <div className="stat-desc">
+                This is an estimate based on the policy text, not a finding about the app’s actual behavior or a legal decision.
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Active Policy Status Banner (When Loaded) */}
       {hasAnalysis && (
-        <div className="card overview-audit-summary-card" style={{ marginBottom: '24px', borderLeft: '5px solid var(--accent-primary)' }}>
+        <div className="card overview-audit-summary-card no-print" style={{ marginBottom: '24px', borderLeft: '5px solid var(--accent-primary)' }}>
           <div style={{ padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
-              <div>
+              <div style={{ flex: '1 1 260px', minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                   <span className="badge badge--success" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
                     AUDIT COMPLETE • VERIFIED EVIDENCE
                   </span>
                 </div>
                 {/* Filename as the main document title at the top of the audit results */}
-                <h2 style={{ margin: '4px 0', fontSize: '20px', fontWeight: 800 }}>
-                  {displayedTitle}
+                <h2
+                  style={{
+                    margin: '4px 0',
+                    fontSize: '20px',
+                    fontWeight: 800,
+                    overflowWrap: 'break-word',
+                    wordBreak: 'normal',
+                    lineHeight: 1.3,
+                  }}
+                >
+                  {formatReadableDocName(displayedTitle)}
                 </h2>
-                {/* Extracted company/controller name, effective date, version only - "Not found" when missing */}
+                {/* Effective date and version */}
                 <div style={{ display: 'flex', gap: '18px', alignItems: 'center', flexWrap: 'wrap', marginTop: '6px', fontSize: '13px', color: 'var(--text-secondary)' }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                    <Building size={14} style={{ color: 'var(--text-muted)' }} />
-                    Controller: <strong>{extractedController}</strong>
-                  </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     <Calendar size={14} style={{ color: 'var(--text-muted)' }} />
                     Effective: <strong>{extractedEffectiveDate}</strong>
@@ -413,19 +1121,60 @@ export function OverviewView({
                 </div>
               </div>
 
-              <div style={{ textAlign: 'right' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' }}>
                 <span className={`badge ${missingIndicators === 0 ? 'badge--success' : 'badge--warning'}`} style={{ fontSize: '13px', padding: '6px 12px' }}>
-                  {missingIndicators === 0 ? 'Fully Compliant' : `${missingIndicators} Statutory Gaps Identified`}
+                  {missingIndicators === 0
+                    ? 'Fully Compliant'
+                    : matchedIndicators === 0
+                    ? 'No Privacy Disclosures Found'
+                    : `${missingIndicators} Statutory Gaps Identified`}
                 </span>
+                {riskReportData && (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--sm"
+                      onClick={() => window.print()}
+                      title="Print Privacy Risk Audit Report"
+                    >
+                      <Printer size={14} />
+                      <span>Print Report</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      onClick={() => downloadAuditRiskPdf(riskReportData)}
+                      title="Download Privacy Risk Audit Report as PDF"
+                    >
+                      <Download size={14} />
+                      <span>Download PDF Report</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
+            {matchedIndicators === 0 && (
+              <div
+                style={{
+                  marginTop: '12px',
+                  padding: '10px 14px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--color-warning-bg)',
+                  border: '1px solid var(--color-warning-border)',
+                  color: 'var(--color-warning-text)',
+                  fontSize: '13px',
+                }}
+              >
+                No relevant privacy information was found in the analyzed text. Check that you pasted or uploaded a full privacy policy.
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* Main Content: If No Analysis, Show Helper Guide */}
       {!hasAnalysis ? (
-        <div className="overview-empty-state card" style={{ padding: '36px 24px', textAlign: 'center' }}>
+        <div className="overview-empty-state card no-print" style={{ padding: '36px 24px', textAlign: 'center' }}>
           <div className="overview-empty-icon" style={{ margin: '0 auto 14px' }}>
             <ShieldCheck size={36} style={{ color: 'var(--accent-primary)' }} />
           </div>
@@ -438,7 +1187,7 @@ export function OverviewView({
           </p>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+        <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
           {/* Compliance Audit Workflows */}
           <div className="card">
             <div className="card-header">
@@ -619,6 +1368,19 @@ export function OverviewView({
           </div>
         </div>
       )}
+      {/* Printable Privacy Risk Audit Report (shown on browser print) */}
+      {riskReportData && (
+        <PrintableRiskReport reportData={riskReportData} className="print-only-report" />
+      )}
+
+      {/* Expanded PDF Preview Modal */}
+      <PdfViewerModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        file={isSelectedPdf ? file : libraryPdfFile}
+        filename={file?.name || activeLibraryEntry?.name || ''}
+        page={1}
+      />
     </div>
   )
 }

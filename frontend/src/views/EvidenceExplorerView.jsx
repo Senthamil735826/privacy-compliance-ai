@@ -13,6 +13,7 @@ import { EvidenceViewer } from '../components/EvidenceViewer'
 export function EvidenceExplorerView({
   analysis,
   activePolicyName = '',
+  uploadedFile = null,
   policies = [],
   onSelectPolicy,
   selectedIndicatorId = 'B7',
@@ -216,6 +217,8 @@ export function EvidenceExplorerView({
               indicator={currentIndicator}
               hasAnalysis={hasAnalysis}
               documentFilename={currentPolicyFilename}
+              uploadedFile={uploadedFile}
+              chunks={analysis?.chunks || []}
               onSelectRelatedIndicator={(id) => {
                 setSelectedId(id)
                 window.scrollTo({ top: 0, behavior: 'smooth' })

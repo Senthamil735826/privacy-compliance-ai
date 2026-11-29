@@ -1,7 +1,13 @@
+import importlib
 import sys
+import io
+import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from uuid import uuid4
+
 import tempfile
+
 
 # Ensure both backend directory and project root are on sys.path
 _BACKEND_DIR = Path(__file__).resolve().parent
@@ -13,9 +19,12 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from typing import Optional
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+
+from backend.audit_persistence import persist_audit_response
+from backend.database import Base, engine as database_engine
 
 try:
     from backend.vector_store.search_service import SemanticSearchService
@@ -155,6 +164,11 @@ app = FastAPI(
     ),
     version="0.1.0"
 )
+
+
+@app.on_event("startup")
+def create_database_tables():
+    Base.metadata.create_all(bind=database_engine)
 
 
 # =========================================================
@@ -316,7 +330,7 @@ async def upload_policy(
         print(matched_indicators)
         print("=" * 60 + "\n")
 
-        # STEP 10: Return analysis results (strictly conforming to API contract)
+        # STEP 10: Return analysis results and persist the audit
         if enrich_tcam:
             policy_meta, quality_counts, budget_counts = enrich_analysis_with_tcam(
                 analysis["results"],
@@ -324,7 +338,7 @@ async def upload_policy(
                 file.filename,
                 cleaned_text
             )
-            return {
+            response_data = {
                 "status": "success",
                 "document_id": document_id,
                 "indexed_chunks": indexed_chunks,
@@ -348,28 +362,38 @@ async def upload_policy(
                 "indicators": analysis["results"],
                 "chunks": chunks,
             }
-
-        return {
-            "status": "success",
-            "document_id": document_id,
-            "indexed_chunks": indexed_chunks,
-            "document": {
+        else:
+            response_data = {
+                "status": "success",
                 "document_id": document_id,
-                "filename": file.filename,
-                "total_pages": result.get("total_pages", 0),
-                "total_characters": len(cleaned_text),
-                "total_chunks": len(chunks),
                 "indexed_chunks": indexed_chunks,
-            },
-            "compliance_summary": {
-                "total_indicators": analysis["total_indicators"],
-                "matched": analysis["found"],
-                "not_matched": analysis["not_found"],
-                "coverage": analysis["coverage"],
-            },
-            "indicators": analysis["results"],
-            "chunks": chunks,
-        }
+                "document": {
+                    "document_id": document_id,
+                    "filename": file.filename,
+                    "total_pages": result.get("total_pages", 0),
+                    "total_characters": len(cleaned_text),
+                    "total_chunks": len(chunks),
+                    "indexed_chunks": indexed_chunks,
+                },
+                "compliance_summary": {
+                    "total_indicators": analysis["total_indicators"],
+                    "matched": analysis["found"],
+                    "not_matched": analysis["not_found"],
+                    "coverage": analysis["coverage"],
+                },
+                "indicators": analysis["results"],
+                "chunks": chunks,
+            }
+
+        return persist_audit_response(
+            response_data,
+            audit_name=file.filename,
+            source_type="pdf",
+            policy_text=cleaned_text,
+            file_content=file_content,
+            filename=file.filename,
+            content_type=file.content_type or "application/pdf",
+        )
 
     except HTTPException:
         # Preserve intentional HTTP errors
@@ -454,6 +478,320 @@ def get_sample_policy():
             status_code=500,
             detail=f"Failed to load sample policy: {exc}"
         ) from exc
+
+
+# =========================================================
+# MULTI-FORMAT & PASTED TEXT POLICY ANALYSIS ENDPOINTS
+# =========================================================
+
+SUPPORTED_DOCUMENT_EXTENSIONS = (".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg")
+MAX_PASTED_WORDS = 10000
+
+
+def _count_words(text: str) -> int:
+    return len(text.split()) if text and text.strip() else 0
+
+
+def _validate_pasted_word_limit(text: str) -> None:
+    if _count_words(text) > MAX_PASTED_WORDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Pasted text exceeds the {MAX_PASTED_WORDS:,}-word limit. Please shorten it to {MAX_PASTED_WORDS:,} words or fewer.",
+        )
+
+
+def _annotate_evidence_sources(
+    result: dict,
+    file_text: str | None,
+    pasted_text: str | None,
+    filename: str,
+) -> None:
+    """Tag each evidence passage and indicator with its origin (file, pasted text, or both)."""
+    norm_file = " ".join((file_text or "").split()).lower()
+    norm_pasted = " ".join((pasted_text or "").split()).lower()
+
+    for ind in result.get("results", []):
+        ind_sources = []
+        for ev in ind.get("evidence", []):
+            ev_norm = " ".join((ev.get("text") or "").split()).lower()
+            in_file = bool(norm_file and ev_norm and ev_norm in norm_file)
+            in_pasted = bool(norm_pasted and ev_norm and ev_norm in norm_pasted)
+
+            if in_file and in_pasted:
+                src = "Uploaded File & Pasted Text"
+            elif in_pasted:
+                src = "Pasted Text"
+            elif in_file or file_text is not None:
+                src = f"Uploaded File ({filename})"
+            else:
+                src = "Pasted Text"
+
+            ev["source"] = src
+            if src not in ind_sources:
+                ind_sources.append(src)
+
+        if ind_sources:
+            ind["sources"] = ind_sources
+
+
+def _extract_text_from_docx_bytes(content: bytes) -> str:
+    """Extract paragraph text from a .docx Word archive using stdlib zipfile + XML."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            if "word/document.xml" not in zf.namelist():
+                raise ValueError("Missing word/document.xml")
+            xml_bytes = zf.read("word/document.xml")
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Could not read this Word (.docx) file. Please verify it is a valid .docx document."
+        ) from exc
+
+    try:
+        root = ET.fromstring(xml_bytes)
+        ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+        paragraphs = []
+        for p in root.findall(".//w:p", ns):
+            runs = [t.text for t in p.findall(".//w:t", ns) if t.text]
+            if runs:
+                paragraphs.append("".join(runs))
+        return "\n".join(paragraphs)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Failed to parse text from this Word (.docx) document."
+        ) from exc
+
+
+def _extract_text_from_image_bytes(content: bytes) -> str:
+    """Extract text from an image using OCR when available on the server."""
+    try:
+        image_mod = importlib.import_module("PIL.Image")
+        pytesseract = importlib.import_module("pytesseract")
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Image OCR is not available on this server (pytesseract/Pillow not installed). "
+                "Please upload a PDF, Word (.docx), or text (.txt) file, or paste the policy text directly."
+            ),
+        ) from exc
+
+    try:
+        img = image_mod.open(io.BytesIO(content))
+        return pytesseract.image_to_string(img)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Unable to extract readable text from this image via OCR. "
+                "Please upload a clearer image, a PDF/DOCX/TXT file, or paste the policy text."
+            ),
+        ) from exc
+
+
+def _run_policy_analysis_pipeline(
+    extracted_text: str,
+    filename: str,
+    total_pages: int = 0,
+    enrich_tcam: bool = False,
+    file_text: str | None = None,
+    pasted_text: str | None = None,
+) -> dict:
+    """Run the standard cleaning, chunking, indexing, and indicator evaluation pipeline."""
+    cleaned_text = clean_text(extracted_text)
+    if not cleaned_text or not cleaned_text.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="No readable policy text was found after processing the input."
+        )
+
+    chunks = create_chunks(cleaned_text, chunk_size=200, overlap=30)
+    document_id = str(uuid4())
+    indexed_chunks = 0
+    if chunks:
+        try:
+            indexed_chunks = semantic_search.index_document(document_id, chunks)
+        except Exception as index_err:
+            print("Semantic indexing error:", repr(index_err))
+
+    analysis = engine.analyze_policy(cleaned_text)
+    if file_text is not None or pasted_text is not None:
+        _annotate_evidence_sources(analysis, file_text, pasted_text, filename)
+
+    if enrich_tcam:
+        policy_meta, quality_counts, budget_counts = enrich_analysis_with_tcam(
+            analysis["results"],
+            chunks,
+            filename,
+            cleaned_text,
+        )
+        return {
+            "status": "success",
+            "document_id": document_id,
+            "indexed_chunks": indexed_chunks,
+            "document": {
+                "document_id": document_id,
+                "filename": filename,
+                "total_pages": total_pages,
+                "total_characters": len(cleaned_text),
+                "total_chunks": len(chunks),
+                "indexed_chunks": indexed_chunks,
+                "metadata": policy_meta,
+            },
+            "compliance_summary": {
+                "total_indicators": analysis["total_indicators"],
+                "matched": analysis["found"],
+                "not_matched": analysis["not_found"],
+                "coverage": analysis["coverage"],
+                "quality_distribution": quality_counts,
+                "tcam_budget_distribution": budget_counts,
+            },
+            "indicators": analysis["results"],
+            "chunks": chunks,
+        }
+
+    return {
+        "status": "success",
+        "document_id": document_id,
+        "indexed_chunks": indexed_chunks,
+        "document": {
+            "document_id": document_id,
+            "filename": filename,
+            "total_pages": total_pages,
+            "total_characters": len(cleaned_text),
+            "total_chunks": len(chunks),
+            "indexed_chunks": indexed_chunks,
+        },
+        "compliance_summary": {
+            "total_indicators": analysis["total_indicators"],
+            "matched": analysis["found"],
+            "not_matched": analysis["not_found"],
+            "coverage": analysis["coverage"],
+        },
+        "indicators": analysis["results"],
+        "chunks": chunks,
+    }
+
+
+@app.post("/api/policy/upload-document")
+async def upload_policy_document(
+    file: UploadFile = File(...),
+    additional_text: Optional[str] = Form(default=None),
+    enrich_tcam: bool = False,
+):
+    """Upload a PDF, Word (.docx), text (.txt), or image (.png/.jpg) policy, optionally with pasted text, and audit it."""
+    filename = file.filename or ""
+    lower_name = filename.lower()
+    if not lower_name.endswith(SUPPORTED_DOCUMENT_EXTENSIONS):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file format. Please upload a PDF, Word (.docx), text (.txt), or image (.png, .jpg) file.",
+        )
+
+    if additional_text and additional_text.strip():
+        _validate_pasted_word_limit(additional_text)
+
+    temp_file_path = None
+    try:
+        file_content = await file.read()
+        if not file_content:
+            raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+
+        total_pages = 0
+        if lower_name.endswith(".pdf"):
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as temp_file:
+                temp_file.write(file_content)
+                temp_file_path = temp_file.name
+            result = extract_text_from_pdf(temp_file_path)
+            extracted_text = result.get("text", "")
+            total_pages = result.get("total_pages", 0)
+            if not extracted_text or not extracted_text.strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail="No readable text was extracted from the PDF. Please upload a text-based PDF.",
+                )
+        elif lower_name.endswith(".docx"):
+            extracted_text = _extract_text_from_docx_bytes(file_content)
+        elif lower_name.endswith(".txt"):
+            try:
+                extracted_text = file_content.decode("utf-8")
+            except UnicodeDecodeError:
+                extracted_text = file_content.decode("latin-1", errors="replace")
+        else:
+            extracted_text = _extract_text_from_image_bytes(file_content)
+
+        if not extracted_text or not extracted_text.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="No readable text could be extracted from this file.",
+            )
+
+        clean_file_text = clean_text(extracted_text)
+        clean_pasted = clean_text(additional_text) if additional_text and additional_text.strip() else None
+        combined_text = f"{clean_file_text}\n\n{clean_pasted}" if clean_pasted else clean_file_text
+
+        response_data = _run_policy_analysis_pipeline(
+            extracted_text=combined_text,
+            filename=filename,
+            total_pages=total_pages,
+            enrich_tcam=enrich_tcam,
+            file_text=clean_file_text,
+            pasted_text=clean_pasted,
+        )
+        return persist_audit_response(
+            response_data,
+            audit_name=filename,
+            source_type=lower_name.rsplit(".", 1)[-1],
+            policy_text=combined_text,
+            file_content=file_content,
+            filename=filename,
+            content_type=file.content_type or "application/octet-stream",
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        print("Document analysis error:", repr(exc))
+        raise HTTPException(
+            status_code=500,
+            detail="An error occurred while processing the uploaded document.",
+        ) from exc
+    finally:
+        if temp_file_path:
+            Path(temp_file_path).unlink(missing_ok=True)
+        await file.close()
+
+
+class PolicyTextRequest(BaseModel):
+    text: str = Field(..., min_length=1, description="Pasted privacy policy text")
+    filename: str = Field(default="Pasted Policy Text", description="Display label for the pasted policy")
+    controller_name: Optional[str] = Field(default=None, description="User-provided controller or company name")
+
+
+@app.post("/api/policy/analyze-text")
+def analyze_policy_text(request: PolicyTextRequest, enrich_tcam: bool = False):
+    """Audit pasted privacy policy text using the same compliance pipeline."""
+    if not request.text or not request.text.strip():
+        raise HTTPException(status_code=400, detail="Please paste privacy policy text before starting the audit.")
+    _validate_pasted_word_limit(request.text)
+    clean_pasted = clean_text(request.text)
+    response_data = _run_policy_analysis_pipeline(
+        extracted_text=clean_pasted,
+        filename=request.filename.strip() or "Pasted Policy Text",
+        total_pages=0,
+        enrich_tcam=enrich_tcam,
+        file_text=None,
+        pasted_text=clean_pasted,
+    )
+    if enrich_tcam and isinstance(response_data.get("document", {}).get("metadata"), dict):
+        clean_controller = (request.controller_name or "").strip()
+        response_data["document"]["metadata"]["organization"] = clean_controller or "Not Specified"
+    return persist_audit_response(
+        response_data,
+        audit_name=request.filename.strip() or "Pasted Policy Text",
+        source_type="text",
+        policy_text=clean_pasted,
+    )
 
 
 # =========================================================
@@ -662,4 +1000,4 @@ def evaluate_indicator_with_agents(request: AgentEvaluationRequest):
         raise HTTPException(
             status_code=500,
             detail=f"Evaluation failed: {exc}"
-        ) from exc
+        ) from exc

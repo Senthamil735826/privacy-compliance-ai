@@ -13,6 +13,7 @@ import { TCAMRoutingView } from './views/TCAMRoutingView'
 import { AggregationConsistencyView } from './views/AggregationConsistencyView'
 import { LegalMappingView } from './views/LegalMappingView'
 import { AuditReportsView } from './views/AuditReportsView'
+import { savePdfById, getPdfById, deletePdfById } from './data/pdfStorage'
 
 const LOCAL_STORAGE_KEY = 'symbolon_policy_library_v1'
 
@@ -64,6 +65,8 @@ export default function App() {
   const [selectedIndicatorForEvidence, setSelectedIndicatorForEvidence] = useState('B7')
   const [targetIndicatorForAgent, setTargetIndicatorForAgent] = useState(null)
   const [loadingSample, setLoadingSample] = useState(false)
+  const [auditCompletedToken, setAuditCompletedToken] = useState(0)
+  const [openedFromLibraryId, setOpenedFromLibraryId] = useState(null)
 
   // Load canonical benchmark sample IoT policy from backend
   async function handleLoadSample() {
@@ -84,6 +87,8 @@ export default function App() {
       const newEntry = {
         id: docId,
         name: data.document?.filename || 'sample_privacy_policy.pdf',
+        sourceType: 'pdf',
+        auditedAt: new Date().toISOString(),
         date: new Date().toLocaleDateString(undefined, {
           month: 'short',
           day: 'numeric',
@@ -106,10 +111,11 @@ export default function App() {
     }
   }
 
-  // Save library changes to localStorage
+  // Save library changes to localStorage (without binary fileObject)
   useEffect(() => {
     try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(library))
+      const serializable = library.map(({ fileObject, ...rest }) => rest)
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(serializable))
     } catch (e) {
       console.error('Failed to save policy library to localStorage:', e)
     }
@@ -130,34 +136,43 @@ export default function App() {
     return () => clearInterval(timer)
   }, [])
 
-  // File selection: sets selected PDF and triggers automated compliance evaluation
+  const SUPPORTED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.png', '.jpg', '.jpeg']
+
+  // File selection: validates supported formats and optionally triggers audit
   function handleSelectFile(selectedFile, autoAnalyze = true) {
     if (!selectedFile) return
     setError('')
 
-    if (!selectedFile.name.toLowerCase().endsWith('.pdf')) {
-      setError('Please select a valid PDF file.')
+    const lower = selectedFile.name.toLowerCase()
+    if (!SUPPORTED_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+      setError('Unsupported file format. Please select a PDF, Word (.docx), text (.txt), or image (.png/.jpg) file.')
       return
     }
 
     if (selectedFile.size === 0) {
-      setError('The selected PDF is empty.')
+      setError('The selected file is empty.')
       return
     }
 
     setFile(selectedFile)
-    setActivePolicyName(selectedFile.name)
 
     if (autoAnalyze) {
       handleAnalyze(selectedFile)
     }
   }
 
-  // Upload and execute compliance analysis
-  async function handleAnalyze(fileToAnalyze) {
+  // Upload and execute compliance analysis (optionally with additional pasted text)
+  async function handleAnalyze(fileToAnalyze, additionalText = '') {
     const targetFile = fileToAnalyze instanceof File ? fileToAnalyze : file
     if (!targetFile) {
-      setError('Select a privacy policy PDF before starting analysis.')
+      setError('Select a privacy policy file before starting analysis.')
+      return
+    }
+
+    const cleanAdditional = (additionalText || '').trim()
+    const additionalWords = cleanAdditional ? cleanAdditional.split(/\s+/).length : 0
+    if (additionalWords > 10000) {
+      setError('Pasted text exceeds the 10,000-word limit. Please shorten it to 10,000 words or fewer.')
       return
     }
 
@@ -167,8 +182,17 @@ export default function App() {
     try {
       const formData = new FormData()
       formData.append('file', targetFile)
+      if (cleanAdditional) {
+        formData.append('additional_text', additionalText)
+      }
 
-      const response = await fetch('/api/policy/upload?enrich_tcam=true', {
+      const isPdf = targetFile.name.toLowerCase().endsWith('.pdf')
+      const endpoint =
+        isPdf && !cleanAdditional
+          ? '/api/policy/upload?enrich_tcam=true'
+          : '/api/policy/upload-document?enrich_tcam=true'
+
+      const response = await fetch(endpoint, {
         method: 'POST',
         body: formData,
       })
@@ -184,7 +208,7 @@ export default function App() {
         throw new Error(
           typeof data.detail === 'string'
             ? data.detail
-            : 'The backend was unable to process the PDF document.'
+            : 'The backend was unable to process this file.'
         )
       }
 
@@ -197,10 +221,14 @@ export default function App() {
       setDocumentId(docId)
       setActivePolicyName(targetFile.name)
 
-      // Add to policy library
+      // Add to policy library only after extraction and auditing succeed
+      const ext = targetFile.name.split('.').pop()?.toLowerCase() || 'file'
+      const sourceType = cleanAdditional ? `${ext}+text` : ext
       const newEntry = {
         id: docId,
         name: targetFile.name,
+        sourceType,
+        auditedAt: new Date().toISOString(),
         date: new Date().toLocaleDateString(undefined, {
           month: 'short',
           day: 'numeric',
@@ -210,12 +238,101 @@ export default function App() {
         total: data.compliance_summary.total_indicators || 40,
         coverage: data.compliance_summary.coverage || '0%',
         analysis: data,
+        fileObject: isPdf ? targetFile : null,
+        pastedText: cleanAdditional ? additionalText : null,
+      }
+
+      if (isPdf) {
+        savePdfById(docId, targetFile)
       }
 
       setLibrary((prev) => {
         const filtered = prev.filter((p) => p.name !== targetFile.name)
         return [newEntry, ...filtered]
       })
+      setFile(null)
+      setOpenedFromLibraryId(null)
+      setAuditCompletedToken((c) => c + 1)
+    } catch (err) {
+      setError(err.message || 'Unable to connect to the backend.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Execute compliance analysis on pasted policy text
+  async function handleAnalyzeText(pastedText, customAuditName = '') {
+    const trimmed = (pastedText || '').trim()
+    if (!trimmed) {
+      setError('Please paste privacy policy text before starting the audit.')
+      return
+    }
+    const wordCount = trimmed.split(/\s+/).length
+    if (wordCount > 10000) {
+      setError('Pasted text exceeds the 10,000-word limit. Please shorten it to 10,000 words or fewer.')
+      return
+    }
+    const cleanAuditName = (customAuditName || '').trim() || 'Pasted Policy Text'
+
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch('/api/policy/analyze-text?enrich_tcam=true', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: pastedText,
+          filename: cleanAuditName,
+        }),
+      })
+
+      let data
+      try {
+        data = await response.json()
+      } catch {
+        throw new Error('The server returned an invalid response. Verify that the backend is running.')
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          typeof data.detail === 'string'
+            ? data.detail
+            : 'The backend was unable to audit the pasted text.'
+        )
+      }
+
+      if (data.status !== 'success' || !Array.isArray(data.indicators) || !data.compliance_summary) {
+        throw new Error('The server returned an unexpected response format.')
+      }
+
+      const docId = data.document_id || data.document?.document_id || `doc_${Date.now()}`
+      setFile(null)
+      setAnalysis(data)
+      setDocumentId(docId)
+      setActivePolicyName(cleanAuditName)
+
+      const newEntry = {
+        id: docId,
+        name: cleanAuditName,
+        sourceType: 'text',
+        auditedAt: new Date().toISOString(),
+        date: new Date().toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+        matched: data.compliance_summary.matched,
+        total: data.compliance_summary.total_indicators || 40,
+        coverage: data.compliance_summary.coverage || '0%',
+        analysis: data,
+        fileObject: null,
+        pastedText,
+      }
+
+      setLibrary((prev) => [newEntry, ...prev.filter((p) => p.name !== cleanAuditName)])
+      setOpenedFromLibraryId(null)
+      setAuditCompletedToken((c) => c + 1)
     } catch (err) {
       setError(err.message || 'Unable to connect to the backend.')
     } finally {
@@ -229,20 +346,70 @@ export default function App() {
     setAnalysis(null)
     setDocumentId(null)
     setActivePolicyName('')
+    setOpenedFromLibraryId(null)
     setError('')
   }
 
-  // Load a policy from library into active workspace
-  function handleSelectPolicyFromLibrary(entry) {
+  // Persist library metadata in localStorage and hydrate saved PDFs from IndexedDB on mount
+  useEffect(() => {
+    let cancelled = false
+    async function hydrateLibraryPdfs() {
+      const updates = await Promise.all(
+        library.map(async (entry) => {
+          if (entry.fileObject instanceof Blob || !entry.name?.toLowerCase().endsWith('.pdf')) {
+            return null
+          }
+          const restored = await getPdfById(entry.id)
+          return restored ? { id: entry.id, fileObject: restored } : null
+        })
+      )
+      if (cancelled) return
+      const restoredMap = new Map(updates.filter(Boolean).map((u) => [u.id, u.fileObject]))
+      if (restoredMap.size > 0) {
+        setLibrary((prev) =>
+          prev.map((item) =>
+            restoredMap.has(item.id) && !(item.fileObject instanceof Blob)
+              ? { ...item, fileObject: restoredMap.get(item.id) }
+              : item
+          )
+        )
+      }
+    }
+    hydrateLibraryPdfs()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Load a policy from library into active workspace by record ID (and restore PDF from IndexedDB if needed)
+  async function handleSelectPolicyFromLibrary(entry) {
     if (!entry) return
-    setActivePolicyName(entry.name)
-    setDocumentId(entry.id)
-    setAnalysis(entry.analysis)
+    const matched = library.find((p) => p.id === entry.id) || entry
+    setFile(null)
+    setActivePolicyName(matched.name)
+    setDocumentId(matched.id)
+    setAnalysis(matched.analysis)
+    setOpenedFromLibraryId(matched.id)
     setError('')
+
+    if (
+      matched.name?.toLowerCase().endsWith('.pdf') &&
+      !(matched.fileObject instanceof Blob)
+    ) {
+      const restored = await getPdfById(matched.id)
+      if (restored) {
+        setLibrary((prev) =>
+          prev.map((item) =>
+            item.id === matched.id ? { ...item, fileObject: restored } : item
+          )
+        )
+      }
+    }
   }
 
-  // Delete from library
+  // Delete from library and persistent PDF storage
   function handleDeletePolicyFromLibrary(id) {
+    deletePdfById(id)
     setLibrary((prev) => prev.filter((item) => item.id !== id))
     if (documentId === id) {
       handleResetAnalysis()
@@ -281,13 +448,22 @@ export default function App() {
               activeDocumentName={activePolicyName}
               onNavigate={setCurrentView}
               onLoadSample={handleLoadSample}
+              onStartNewAudit={handleResetAnalysis}
               loadingSample={loadingSample}
               file={file}
               onSelectFile={handleSelectFile}
               onAnalyze={handleAnalyze}
+              onAnalyzeText={handleAnalyzeText}
               loading={loading}
               error={error}
-              onResetFile={() => setFile(null)}
+              auditCompletedToken={auditCompletedToken}
+              activeLibraryEntry={library.find((entry) => entry.id === documentId) || null}
+              isOpenedFromLibrary={Boolean(openedFromLibraryId && openedFromLibraryId === documentId)}
+              onClearOpenedFromLibrary={() => setOpenedFromLibraryId(null)}
+              onResetFile={() => {
+                setFile(null)
+                setError('')
+              }}
             />
           )}
 
@@ -305,6 +481,9 @@ export default function App() {
               analysis={analysis}
               documentId={documentId}
               activePolicyName={activePolicyName}
+              uploadedFile={
+                library.find((entry) => entry.id === documentId)?.fileObject || null
+              }
               policies={library}
               onSelectPolicy={handleSelectPolicyFromLibrary}
               selectedIndicatorId={selectedIndicatorForEvidence}
@@ -351,6 +530,7 @@ export default function App() {
             <AuditReportsView
               analysis={analysis}
               activeDocumentName={activePolicyName}
+              activeLibraryEntry={library.find((entry) => entry.id === documentId) || null}
               onNavigate={setCurrentView}
             />
           )}

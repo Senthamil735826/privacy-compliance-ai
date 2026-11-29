@@ -8,17 +8,21 @@ import {
 } from 'lucide-react'
 import { StatusBadge } from './StatusBadge'
 import { EvidenceCard } from './EvidenceCard'
+import { PdfViewerModal } from './PdfViewerModal'
 
 export function EvidenceViewer({
   indicator,
   hasAnalysis = false,
   documentFilename = '',
+  uploadedFile = null,
+  chunks = [],
   onSelectRelatedIndicator,
   onNavigateToAgents,
   relatedIndicators = [],
 }) {
   const [activeTab, setActiveTab] = useState('evidence') // 'evidence' | 'evaluation' | 'agents' | 'related'
   const [showPageNumbers, setShowPageNumbers] = useState(true)
+  const [pdfModalOpen, setPdfModalOpen] = useState(false)
 
   if (!indicator) {
     return (
@@ -60,6 +64,25 @@ export function EvidenceViewer({
   const matchedBy = indicator.result?.matched_by || 'NONE'
   const anyMatches = indicator.result?.any_matches || []
   const tcam = indicator.result?.tcam
+
+  const firstEvidence = evidenceList[0]
+  const firstEvidenceText = typeof firstEvidence === 'string' ? firstEvidence : firstEvidence?.text || ''
+  const resolvedPage = (() => {
+    const directPage = firstEvidence?.page ?? firstEvidence?.page_number
+    if (Number.isInteger(directPage) && directPage > 0) return directPage
+    if (firstEvidenceText && Array.isArray(chunks) && chunks.length > 0) {
+      const needle = firstEvidenceText.replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120)
+      if (needle) {
+        const matchedChunk = chunks.find((ch) =>
+          (ch.text || '').replace(/\s+/g, ' ').trim().toLowerCase().includes(needle)
+        )
+        if (matchedChunk?.page && Number.isInteger(matchedChunk.page) && matchedChunk.page > 0) {
+          return matchedChunk.page
+        }
+      }
+    }
+    return 1
+  })()
 
   return (
     <div className="evidence-detail-panel">
@@ -159,16 +182,12 @@ export function EvidenceViewer({
             <span className="page-toggle-text">Show page numbers</span>
           </label>
 
-          {/* View in Full Document (always safe and functional) */}
+          {/* View in Full Document */}
           <button
             type="button"
             className="btn-outline-doc"
-            onClick={() => {
-              if (onNavigateToAgents) {
-                onNavigateToAgents(indicator)
-              }
-            }}
-            title="Inspect full policy context"
+            onClick={() => setPdfModalOpen(true)}
+            title="Open the uploaded PDF at the evidence page"
           >
             <FileText size={14} />
             <span>View in Full Document</span>
@@ -379,6 +398,15 @@ export function EvidenceViewer({
           </div>
         )}
       </div>
+      {/* In-App Full PDF Viewer Modal */}
+      <PdfViewerModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        file={uploadedFile}
+        filename={documentFilename}
+        page={resolvedPage}
+        evidenceText={firstEvidenceText}
+      />
     </div>
   )
 }
