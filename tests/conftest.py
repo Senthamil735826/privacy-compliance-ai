@@ -80,8 +80,8 @@ def _configure_test_environment():
             )
         )
 
-    # Create SQLite schema tables when running against temporary test SQLite DB.
-    if _TEST_DB_PATH is not None:
+    # Create SQLite schema tables whenever running against a SQLite test database.
+    if os.getenv("DATABASE_URL", "").startswith("sqlite"):
         from backend.database import Base, engine as database_engine
         import backend.models  # noqa: F401
 

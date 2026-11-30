@@ -1,22 +1,64 @@
 from functools import lru_cache
+import hashlib
 import os
+import re
+from typing import Any
 
 import numpy as np
-
-if os.getenv("VERCEL"):
-    os.environ.setdefault("HF_HOME", "/tmp/huggingface")
-
-from sentence_transformers import SentenceTransformer
 
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 EMBEDDING_DIMENSION = 384
 
 
+class _LightweightHashEncoder:
+    """Lightweight 384-d unit-normalized feature-hashing encoder for serverless environments."""
+
+    def __init__(self, dimension: int = EMBEDDING_DIMENSION) -> None:
+        self.dimension = dimension
+
+    def encode(
+        self,
+        texts: list[str],
+        convert_to_numpy: bool = True,
+        normalize_embeddings: bool = True,
+        show_progress_bar: bool = False,
+    ) -> np.ndarray:
+        del convert_to_numpy, show_progress_bar
+        vectors = np.zeros((len(texts), self.dimension), dtype=np.float32)
+
+        for row_idx, raw_text in enumerate(texts):
+            tokens = re.findall(r"[a-z0-9]+", raw_text.lower())
+            if not tokens:
+                tokens = [raw_text.lower()]
+
+            for token in tokens:
+                digest = hashlib.sha256(token.encode("utf-8")).digest()
+                bucket = int.from_bytes(digest[:4], "little") % self.dimension
+                sign = 1.0 if (digest[4] % 2 == 0) else -1.0
+                vectors[row_idx, bucket] += sign
+
+            norm = float(np.linalg.norm(vectors[row_idx]))
+            if norm == 0.0:
+                vectors[row_idx, 0] = 1.0
+            elif normalize_embeddings:
+                vectors[row_idx] /= norm
+
+        return vectors
+
+
 @lru_cache(maxsize=1)
-def get_embedding_model() -> SentenceTransformer:
-    """Load the embedding model once and reuse it."""
-    return SentenceTransformer(MODEL_NAME)
+def get_embedding_model() -> Any:
+    """Load SentenceTransformer when installed, or fall back to the lightweight NumPy encoder."""
+    if os.getenv("VERCEL"):
+        os.environ.setdefault("HF_HOME", "/tmp/huggingface")
+        return _LightweightHashEncoder()
+    try:
+        from sentence_transformers import SentenceTransformer
+
+        return SentenceTransformer(MODEL_NAME)
+    except ImportError:
+        return _LightweightHashEncoder()
 
 
 def embed_texts(texts: list[str]) -> np.ndarray:

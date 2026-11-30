@@ -4,6 +4,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(PROJECT_ROOT / ".env", override=False)
@@ -18,10 +19,10 @@ elif database_url.startswith("postgresql://"):
     database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
 if database_url.startswith("sqlite"):
-    engine = create_engine(
-        database_url,
-        connect_args={"check_same_thread": False},
-    )
+    sqlite_kwargs: dict = {"connect_args": {"check_same_thread": False}}
+    if database_url in ("sqlite://", "sqlite:///", "sqlite:///:memory:"):
+        sqlite_kwargs["poolclass"] = StaticPool
+    engine = create_engine(database_url, **sqlite_kwargs)
 else:
     engine = create_engine(
         database_url,
