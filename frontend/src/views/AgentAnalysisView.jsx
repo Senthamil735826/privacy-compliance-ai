@@ -22,7 +22,6 @@ import {
   Scale,
 } from 'lucide-react'
 import { StatusBadge } from '../components/StatusBadge'
-import { AgentRosterSection } from '../components/AgentRosterSection'
 import { SECONDARY_INDICATORS } from '../data/indicatorsData'
 
 function extractEvidenceString(item) {
@@ -444,15 +443,6 @@ export function AgentAnalysisView({
           ))}
         </ol>
       </section>
-
-      {/* Role-Based Agent Roster & Audit Workflow Results */}
-      <AgentRosterSection
-        analysis={analysis}
-        liveStatusPayload={providerStatus}
-        loading={auditLoading}
-        compact={false}
-        onInspectIndicator={onInspectIndicator}
-      />
 
       {/* Provider Audit & Operational Overview Banner */}
       <div className="provider-audit-banner">

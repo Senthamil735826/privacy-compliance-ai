@@ -276,10 +276,6 @@ export function AgentRosterSection({
     <section className="card agent-roster-section" aria-label={title}>
       <div className="agent-roster-header">
         <div>
-          <h3 className="card-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Bot size={18} style={{ color: 'var(--accent-primary)' }} />
-            <span>{title}</span>
-          </h3>
           <p className="agent-roster-sub">
             11 audit roles: four workflow tools and seven privacy-topic specialists. Live AI reviews are shown only when they run.
           </p>

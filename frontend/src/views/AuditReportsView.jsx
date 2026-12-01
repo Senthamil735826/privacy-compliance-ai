@@ -22,7 +22,6 @@ import {
 } from '../data/indicatorsData'
 import { SectionAuditReport } from '../components/SectionAuditReport'
 import { PrintableRiskReport } from '../components/PrintableRiskReport'
-import { AgentRosterSection } from '../components/AgentRosterSection'
 import { estimatePrivacyRiskFromFindings } from '../data/privacyRiskEstimator'
 import { buildAuditRiskReportData, downloadAuditRiskPdf } from '../data/privacyRiskReportBuilder'
 
@@ -397,15 +396,6 @@ export function AuditReportsView({
           </div>
           <div className="stat-desc">Cross-indicator coherence rules satisfied</div>
         </div>
-      </div>
-
-      {/* Role-Based Agent Workflow Summary in Audit Reports */}
-      <div className="no-print" style={{ marginBottom: '24px' }}>
-        <AgentRosterSection
-          analysis={analysis}
-          compact={true}
-          onOpenAgentsView={() => onNavigate && onNavigate('agents')}
-        />
       </div>
 
       {/* 7 Primary Categories Breakdown */}
