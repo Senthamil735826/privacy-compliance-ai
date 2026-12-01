@@ -18,8 +18,9 @@ import pytest
 
 _TEST_DB_PATH: Path | None = None
 
-# Ensure CI runs without .env can import backend.database cleanly using an isolated SQLite DB.
-if not os.getenv("DATABASE_URL"):
+# Ensure regular test runs always use an isolated SQLite DB (even when local .env exists),
+# unless PRIVACY_AI_REAL_DB_TESTS=1 is explicitly enabled for staging verification.
+if os.getenv("PRIVACY_AI_REAL_DB_TESTS") != "1":
     _tmp_dir = Path(tempfile.mkdtemp(prefix="privacy_ai_test_db_"))
     _TEST_DB_PATH = _tmp_dir / "test_audits.sqlite"
     os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_PATH.as_posix()}"
@@ -87,29 +88,22 @@ def _configure_test_environment():
 
         Base.metadata.create_all(bind=database_engine)
 
-    # When Neon Object Storage env vars are absent (e.g. CI), avoid external S3 calls.
-    has_s3_config = all(
-        os.getenv(key)
-        for key in (
-            "AWS_ENDPOINT_URL_S3",
-            "AWS_ACCESS_KEY_ID",
-            "AWS_SECRET_ACCESS_KEY",
-            "AWS_REGION",
-        )
-    )
-    if not has_s3_config:
-        patches.append(
-            patch(
-                "backend.audit_persistence.upload_policy_file",
-                side_effect=lambda _content, filename, _ct, audit_id: f"test-mock/{audit_id}/{filename}",
-            )
-        )
-        patches.append(
-            patch(
-                "backend.audit_persistence.delete_policy_file",
-                return_value=None,
-            )
-        )
+    # Always mock Neon Object Storage in regular tests (even when .env has credentials),
+    # unless PRIVACY_AI_REAL_STORAGE_TESTS=1 is explicitly set for opt-in staging checks.
+    if os.getenv("PRIVACY_AI_REAL_STORAGE_TESTS") != "1":
+        def _mock_upload(_content, filename, _ct, audit_id):
+            return f"test-mock/{audit_id}/{filename}"
+
+        def _block_real_s3_client():
+            raise AssertionError("Real Neon Object Storage calls are blocked in regular test runs.")
+
+        patches.extend([
+            patch("backend.object_storage._s3_client", side_effect=_block_real_s3_client),
+            patch("backend.object_storage.upload_policy_file", side_effect=_mock_upload),
+            patch("backend.object_storage.delete_policy_file", return_value=None),
+            patch("backend.audit_persistence.upload_policy_file", side_effect=_mock_upload),
+            patch("backend.audit_persistence.delete_policy_file", return_value=None),
+        ])
 
     # Prevent accidental live paid LLM API calls during automated test suites unless explicitly enabled.
     if os.getenv("PRIVACY_AI_LIVE_AGENT_TESTS") != "1":
