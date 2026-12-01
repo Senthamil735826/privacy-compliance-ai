@@ -281,7 +281,7 @@ export function AgentRosterSection({
             <span>{title}</span>
           </h3>
           <p className="agent-roster-sub">
-            11 role-based agents combining reliable code verification (Intake, 40-indicator rules, Quote Verifier, Risk Scoring) with live verified LLM consensus.
+            11 audit roles: four workflow tools and seven privacy-topic specialists. Live AI reviews are shown only when they run.
           </p>
         </div>
 
