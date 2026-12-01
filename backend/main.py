@@ -128,6 +128,31 @@ def _attach_app_name(response_data: dict, app_name: Optional[str]) -> Optional[s
     return entered
 
 
+def _attach_role_based_agent_workflow(
+    response_data: dict,
+    cleaned_text: str,
+    execute_live_ai: bool = True,
+) -> dict:
+    """Attach role-based multi-agent audit workflow state and per-indicator consensus reviews."""
+    from backend.agents.audit_workflow import run_role_based_audit_workflow
+    from backend.agents.provider_health import global_health_service
+
+    doc = response_data.get("document", {})
+    workflow = run_role_based_audit_workflow(
+        indicators=response_data.get("indicators", []),
+        cleaned_text=cleaned_text,
+        chunks=response_data.get("chunks", []),
+        document_meta=doc.get("metadata") or {},
+        filename=doc.get("filename", "Policy Document"),
+        total_pages=int(doc.get("total_pages") or 0),
+        compliance_summary=response_data.get("compliance_summary", {}),
+        health_service=global_health_service,
+        run_live_ai=execute_live_ai,
+    )
+    response_data["agent_workflow"] = workflow
+    return workflow
+
+
 def enrich_analysis_with_tcam(indicators: list, chunks: list, filename: str, cleaned_text: str = "") -> tuple[dict, dict, dict]:
     """Calculate benchmark-calibrated TCAM metrics and evidence quality for all indicators."""
     meta = extract_policy_metadata(indicators, filename, cleaned_text)
@@ -263,7 +288,8 @@ def health_check():
 async def upload_policy(
     file: UploadFile = File(...),
     app_name: Optional[str] = Form(default=None),
-    enrich_tcam: bool = False
+    enrich_tcam: bool = False,
+    run_agents: bool = True,
 ):
 
     # STEP 1: Validate uploaded file
@@ -428,6 +454,12 @@ async def upload_policy(
             }
 
         _attach_app_name(response_data, app_name)
+        if enrich_tcam:
+            _attach_role_based_agent_workflow(
+                response_data,
+                cleaned_text,
+                execute_live_ai=run_agents,
+            )
 
         return persist_audit_response(
             response_data,
@@ -502,7 +534,7 @@ def get_sample_policy():
             cleaned_text
         )
 
-        return {
+        sample_response = {
             "status": "success",
             "document_id": document_id,
             "indexed_chunks": indexed_chunks,
@@ -526,6 +558,12 @@ def get_sample_policy():
             "indicators": analysis["results"],
             "chunks": chunks,
         }
+        _attach_role_based_agent_workflow(
+            sample_response,
+            cleaned_text,
+            execute_live_ai=False,
+        )
+        return sample_response
     except Exception as exc:
         print("Sample policy load error:", repr(exc))
         raise HTTPException(
@@ -758,6 +796,7 @@ async def upload_policy_document(
     additional_text: Optional[str] = Form(default=None),
     app_name: Optional[str] = Form(default=None),
     enrich_tcam: bool = False,
+    run_agents: bool = True,
 ):
     """Upload a PDF, Word (.docx), text (.txt), or image (.png/.jpg) policy, optionally with pasted text, and audit it."""
     filename = file.filename or ""
@@ -799,6 +838,12 @@ async def upload_policy_document(
             pasted_text=clean_pasted,
         )
         _attach_app_name(response_data, app_name)
+        if enrich_tcam:
+            _attach_role_based_agent_workflow(
+                response_data,
+                combined_text,
+                execute_live_ai=run_agents,
+            )
 
         return persist_audit_response(
             response_data,
@@ -828,7 +873,11 @@ class PolicyTextRequest(BaseModel):
 
 
 @app.post("/api/policy/analyze-text")
-def analyze_policy_text(request: PolicyTextRequest, enrich_tcam: bool = False):
+def analyze_policy_text(
+    request: PolicyTextRequest,
+    enrich_tcam: bool = False,
+    run_agents: bool = True,
+):
     """Audit pasted privacy policy text using the same compliance pipeline."""
     if not request.text or not request.text.strip():
         raise HTTPException(status_code=400, detail="Please paste privacy policy text before starting the audit.")
@@ -843,6 +892,12 @@ def analyze_policy_text(request: PolicyTextRequest, enrich_tcam: bool = False):
         pasted_text=clean_pasted,
     )
     _attach_app_name(response_data, request.app_name)
+    if enrich_tcam:
+        _attach_role_based_agent_workflow(
+            response_data,
+            clean_pasted,
+            execute_live_ai=run_agents,
+        )
     return persist_audit_response(
         response_data,
         audit_name=request.filename.strip() or "Pasted Policy Text",
@@ -925,10 +980,13 @@ def search_policy(request: PolicySearchRequest):
 
 @app.get("/api/agents/status")
 def get_agents_status(force: bool = False):
-    """Return verified health status of LLM providers with caching."""
+    """Return verified health status of LLM providers and role-based agent roster."""
+    from backend.agents.audit_workflow import build_agent_roster
     from backend.agents.provider_health import global_health_service
 
-    return global_health_service.get_status_payload(force=force)
+    payload = global_health_service.get_status_payload(force=force)
+    payload["roster"] = build_agent_roster(status_payload=payload)
+    return payload
 
 
 class CheckProviderRequest(BaseModel):
@@ -938,12 +996,15 @@ class CheckProviderRequest(BaseModel):
 @app.post("/api/agents/check")
 def check_provider_connection(request: CheckProviderRequest):
     """Manually check connection to one or all providers, bypassing cache."""
+    from backend.agents.audit_workflow import build_agent_roster
     from backend.agents.provider_health import global_health_service
 
     if request.provider and request.provider != "all":
         res = global_health_service.check_provider(request.provider, force=True)
         return {"status": "success", "provider": res.to_dict()}
-    return global_health_service.get_status_payload(force=True)
+    payload = global_health_service.get_status_payload(force=True)
+    payload["roster"] = build_agent_roster(status_payload=payload)
+    return payload
 
 
 class AgentEvaluationRequest(BaseModel):
@@ -1019,8 +1080,9 @@ def evaluate_indicator_with_agents(request: AgentEvaluationRequest):
         sem_amb = metric_explanation.semantic_ambiguity
 
     evaluators = global_health_service.get_available_evaluators()
+    using_simulated = not evaluators or all(isinstance(ev, MockPrivacyEvaluator) for ev in evaluators)
 
-    # If no live API evaluators are verified and operational, fall back to simulated mock evaluators for testing
+    # If no live API evaluators are verified and operational, mark explicitly as simulated fallback
     if not evaluators:
         evaluators = [
             MockPrivacyEvaluator("Simulated-Audit-Agent-1"),
@@ -1047,6 +1109,8 @@ def evaluate_indicator_with_agents(request: AgentEvaluationRequest):
             explanation=metric_explanation.to_dict(),
             referenced_chunks=metric_explanation.referenced_chunks,
         )
+        result["is_simulated"] = using_simulated
+        result["real_evaluators_used"] = 0 if using_simulated else int(result.get("selected_evaluators") or 0)
         return {
             "status": "success",
             "result": result,

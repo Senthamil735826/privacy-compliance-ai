@@ -224,6 +224,30 @@ export function buildAuditRiskReportData({
   const infoGapCount = Math.max(0, (privacyRisk.totalCount || 40) - (privacyRisk.supportedCount || 0))
   const conclusion = buildConclusionAndRecommendation(privacyRisk, riskFindings)
 
+  const wf = analysis.agent_workflow || null
+  const readyNames = (wf?.ready_providers || []).map((p) => p.name).filter(Boolean)
+  const unavailableNames = (wf?.unavailable_providers || [])
+    .map((p) => `${p.name} (${p.status_label || p.status || 'Unavailable'})`)
+    .filter(Boolean)
+  const agentVerification = {
+    hasWorkflow: Boolean(wf),
+    status: wf?.status || 'not_run',
+    deterministicChecked: wf?.total_deterministic_indicators ?? analysis.indicators.length,
+    verifiedQuotes: wf?.evidence_verification?.verified_quotes ?? 0,
+    totalQuotes: wf?.evidence_verification?.total_quotes ?? 0,
+    aiReviewedCount: wf?.reviewed_indicator_ids?.length ?? 0,
+    aiReviewedIndicatorIds: wf?.reviewed_indicator_ids || [],
+    aiReviewedCategories: wf?.reviewed_categories || [],
+    realProvidersUsed: readyNames,
+    unavailableProviders: unavailableNames,
+    disagreementsCount: wf?.disagreements?.length ?? 0,
+    failedEvaluationsCount: wf?.failed_evaluations?.length ?? 0,
+    mockAgentsUsed: Boolean(wf?.mock_agents_used),
+    summaryText:
+      wf?.coordination?.summary ||
+      'Deterministic rule matching and Evidence Verifier checked all 40 indicators; live AI consensus was not executed for this audit.',
+  }
+
   return {
     auditName,
     auditDate,
@@ -239,6 +263,7 @@ export function buildAuditRiskReportData({
       reasons: Array.isArray(privacyRisk.reasons) ? privacyRisk.reasons : [],
     },
     riskFindings,
+    agentVerification,
     conclusion,
     disclaimer: REPORT_DISCLAIMER,
   }
@@ -559,8 +584,47 @@ export function createAuditRiskPdfDocument(reportData) {
     }
   }
 
-  // ---- 4. Conclusion and Recommendation ----
-  drawSectionHeading(4, 'Conclusion and Recommendation')
+  // ---- 4. Role-Based Agent & Evidence Verification ----
+  const av = reportData.agentVerification || {}
+  drawSectionHeading(4, 'Role-Based Agent & Evidence Verification')
+  drawWrappedText(
+    `Deterministic Scope: ${av.deterministicChecked ?? 40} indicators checked | ` +
+      `Evidence Verifier: ${av.verifiedQuotes ?? 0}/${av.totalQuotes ?? 0} quotes verified | ` +
+      `Live AI Specialist Consensus: ${av.aiReviewedCount ?? 0} indicator(s) across ${(av.aiReviewedCategories || []).length}/7 categories | ` +
+      `Disagreements: ${av.disagreementsCount ?? 0} | Failed Calls: ${av.failedEvaluationsCount ?? 0}`,
+    {
+      fontSize: 9.2,
+      style: 'bold',
+      color: [30, 41, 59],
+      lineHeight: 4.8,
+    }
+  )
+  drawWrappedText(av.summaryText || '', {
+    fontSize: 9.2,
+    style: 'normal',
+    color: [51, 65, 85],
+    lineHeight: 4.6,
+  })
+  if (Array.isArray(av.realProvidersUsed) && av.realProvidersUsed.length > 0) {
+    drawWrappedText(`Operational Real Providers Used: ${av.realProvidersUsed.join(', ')}`, {
+      fontSize: 9.0,
+      style: 'normal',
+      color: [21, 128, 61],
+      lineHeight: 4.5,
+    })
+  }
+  if (Array.isArray(av.unavailableProviders) && av.unavailableProviders.length > 0) {
+    drawWrappedText(`Unavailable Providers: ${av.unavailableProviders.join(', ')}`, {
+      fontSize: 8.8,
+      style: 'normal',
+      color: [100, 116, 139],
+      lineHeight: 4.4,
+    })
+  }
+  y += 4
+
+  // ---- 5. Conclusion and Recommendation ----
+  drawSectionHeading(5, 'Conclusion and Recommendation')
   drawWrappedText(reportData.conclusion, {
     fontSize: 9.8,
     style: 'normal',
@@ -569,8 +633,8 @@ export function createAuditRiskPdfDocument(reportData) {
   })
   y += 5
 
-  // ---- 5. Disclaimer ----
-  drawSectionHeading(5, 'Disclaimer')
+  // ---- 6. Disclaimer ----
+  drawSectionHeading(6, 'Disclaimer')
   const disclaimerText = normalizePdfText(reportData.disclaimer)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9)

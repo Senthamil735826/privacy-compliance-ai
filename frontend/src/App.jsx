@@ -70,6 +70,85 @@ export default function App() {
   const [loadingSample, setLoadingSample] = useState(false)
   const [auditCompletedToken, setAuditCompletedToken] = useState(0)
   const [openedFromLibraryId, setOpenedFromLibraryId] = useState(null)
+  const [liveAgentStatus, setLiveAgentStatus] = useState(null)
+
+  // Fetch verified provider health + role-based agent roster once for Overview/Explorer/Agents sync
+  useEffect(() => {
+    let active = true
+    fetch('/api/agents/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setLiveAgentStatus(data)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  function handleInspectIndicatorInEvidence(indicatorId) {
+    if (!indicatorId) return
+    setSelectedIndicatorForEvidence(indicatorId)
+    setCurrentView('evidence')
+  }
+
+  function handleUpdateIndicatorAgentReview(indicatorId, evalResult) {
+    if (!indicatorId || !evalResult || evalResult.is_simulated) return
+
+    setAnalysis((prev) => {
+      if (!prev || !Array.isArray(prev.indicators)) return prev
+      const nextIndicators = prev.indicators.map((ind) => {
+        if (ind.id !== indicatorId) return ind
+        return {
+          ...ind,
+          agent_review: {
+            is_simulated: false,
+            mode: 'real_multi_agent',
+            indicator_id: indicatorId,
+            primary_indicator_id: evalResult.primary_indicator_id || ind.primary,
+            requested_evaluators: evalResult.requested_evaluators,
+            selected_evaluators: evalResult.selected_evaluators,
+            evaluations: evalResult.evaluations || [],
+            failed_evaluations: evalResult.failed_evaluations || [],
+            aggregation: evalResult.aggregation || {},
+            consensus_reached: Boolean(evalResult.aggregation?.consensus_reached),
+            has_disagreement: Boolean(evalResult.aggregation?.has_disagreement),
+          },
+        }
+      })
+
+      const prevWorkflow = prev.agent_workflow || {}
+      const prevReviewedIds = Array.isArray(prevWorkflow.reviewed_indicator_ids)
+        ? prevWorkflow.reviewed_indicator_ids
+        : []
+      const nextReviewedIds = prevReviewedIds.includes(indicatorId)
+        ? prevReviewedIds
+        : [...prevReviewedIds, indicatorId]
+
+      const nextWorkflow = {
+        ...prevWorkflow,
+        reviewed_indicator_ids: nextReviewedIds,
+      }
+
+      const updatedAnalysis = {
+        ...prev,
+        indicators: nextIndicators,
+        agent_workflow: nextWorkflow,
+      }
+
+      setLibrary((libPrev) =>
+        libPrev.map((entry) =>
+          entry.id === (prev.document_id || documentId)
+            ? { ...entry, analysis: updatedAnalysis }
+            : entry
+        )
+      )
+
+      return updatedAnalysis
+    })
+  }
 
   // Load canonical benchmark sample IoT policy from backend
   async function handleLoadSample() {
@@ -525,6 +604,8 @@ export default function App() {
                 setFile(null)
                 setError('')
               }}
+              liveAgentStatus={liveAgentStatus}
+              onInspectIndicator={handleInspectIndicatorInEvidence}
             />
           )}
 
@@ -552,6 +633,7 @@ export default function App() {
               evidenceSelectionRequest={evidenceSelectionRequest}
               onNavigate={setCurrentView}
               onSelectIndicatorForAgent={(ind) => setTargetIndicatorForAgent(ind)}
+              liveAgentStatus={liveAgentStatus}
             />
           )}
 
@@ -575,6 +657,8 @@ export default function App() {
                 ''
               }
               auditLoading={loading}
+              onUpdateIndicatorAgentReview={handleUpdateIndicatorAgentReview}
+              onInspectIndicator={handleInspectIndicatorInEvidence}
             />
           )}
 

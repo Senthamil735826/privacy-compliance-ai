@@ -31,6 +31,7 @@ import { estimatePrivacyRiskFromFindings } from '../data/privacyRiskEstimator'
 import { buildAuditRiskReportData, downloadAuditRiskPdf } from '../data/privacyRiskReportBuilder'
 import { PdfViewerModal } from '../components/PdfViewerModal'
 import { PrintableRiskReport } from '../components/PrintableRiskReport'
+import { AgentRosterSection } from '../components/AgentRosterSection'
 
 function formatReadableDocName(name) {
   if (!name || typeof name !== 'string' || !name.includes('_')) return name
@@ -65,6 +66,8 @@ export function OverviewView({
   isOpenedFromLibrary = false,
   onClearOpenedFromLibrary,
   onResetFile,
+  liveAgentStatus = null,
+  onInspectIndicator = null,
 }) {
   const fileInputRef = useRef(null)
   const auditBoxRef = useRef(null)
@@ -1349,6 +1352,16 @@ export function OverviewView({
               </div>
             </div>
           </div>
+
+          {/* Role-Based Agent Workflow Roster & Execution Summary */}
+          <AgentRosterSection
+            analysis={analysis}
+            liveStatusPayload={liveAgentStatus}
+            loading={loading}
+            compact={true}
+            onInspectIndicator={onInspectIndicator}
+            onOpenAgentsView={() => onNavigate('agents')}
+          />
 
           {/* 7 Primary Categories Compliance Grid */}
           <div className="card">

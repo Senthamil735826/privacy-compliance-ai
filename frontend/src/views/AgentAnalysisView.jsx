@@ -22,6 +22,7 @@ import {
   Scale,
 } from 'lucide-react'
 import { StatusBadge } from '../components/StatusBadge'
+import { AgentRosterSection } from '../components/AgentRosterSection'
 import { SECONDARY_INDICATORS } from '../data/indicatorsData'
 
 function extractEvidenceString(item) {
@@ -37,6 +38,8 @@ export function AgentAnalysisView({
   activeDocumentName = '',
   activeAppName = '',
   auditLoading = false,
+  onUpdateIndicatorAgentReview = null,
+  onInspectIndicator = null,
 }) {
   const [providerStatus, setProviderStatus] = useState(null)
   const [loadingStatus, setLoadingStatus] = useState(true)
@@ -175,10 +178,14 @@ export function AgentAnalysisView({
         throw new Error(data.detail || 'Evaluation failed on backend.')
       }
 
-      setEvalResult({
+      const nextResult = {
         ...data.result,
         tcam_explanation: data.tcam_explanation || data.result?.tcam?.explanation || data.result?.tcam_explanation,
-      })
+      }
+      setEvalResult(nextResult)
+      if (onUpdateIndicatorAgentReview && !nextResult.is_simulated) {
+        onUpdateIndicatorAgentReview(currentIndicatorMeta.id, nextResult)
+      }
     } catch (err) {
       setEvalError(err.message || 'Error occurred while running multi-agent evaluation.')
     } finally {
@@ -186,14 +193,7 @@ export function AgentAnalysisView({
     }
   }
 
-  // Baseline fallback providers matching active .env configuration
-  const rawProviders = providerStatus?.providers || {
-    gemini: { provider: 'gemini', name: 'Google Gemini', configured: true, model: 'gemini-3.5-flash', status: 'READY', is_available: true },
-    groq: { provider: 'groq', name: 'Groq LPU Engine', configured: true, model: 'openai/gpt-oss-20b', status: 'READY', is_available: true },
-    openrouter: { provider: 'openrouter', name: 'OpenRouter', configured: true, model: 'openai/gpt-4o-mini', status: 'READY', is_available: true },
-    cohere: { provider: 'cohere', name: 'Cohere Command', configured: true, model: 'command-r-plus-08-2024', status: 'READY', is_available: true },
-    kimi: { provider: 'kimi', name: 'Kimi Moonshot AI', configured: true, model: 'kimi-k3', status: 'INSUFFICIENT_BALANCE', is_available: false, error: 'Account balance exhausted.' },
-  }
+  const rawProviders = providerStatus?.providers || {}
 
   // Filter out removed legacy providers (Claude, OpenAI, DeepSeek)
   const excludedKeys = new Set(['claude', 'openai', 'deepseek'])
@@ -444,6 +444,15 @@ export function AgentAnalysisView({
           ))}
         </ol>
       </section>
+
+      {/* Role-Based Agent Roster & Audit Workflow Results */}
+      <AgentRosterSection
+        analysis={analysis}
+        liveStatusPayload={providerStatus}
+        loading={auditLoading}
+        compact={false}
+        onInspectIndicator={onInspectIndicator}
+      />
 
       {/* Provider Audit & Operational Overview Banner */}
       <div className="provider-audit-banner">
@@ -1061,23 +1070,36 @@ export function AgentAnalysisView({
                 <div className="consensus-metric-item">
                   <span className="metric-tiny-label">Agreement Rate</span>
                   <span className="metric-tiny-value">
-                    {consensus?.agreement_rate !== undefined
-                      ? `${(consensus.agreement_rate * 100).toFixed(0)}%`
-                      : '—'}
+                    {(() => {
+                      const votes = consensus?.vote_counts
+                      const totalSucc = results.length
+                      if (votes && totalSucc > 0) {
+                        const topVotes = Math.max(...Object.values(votes), 0)
+                        return `${Math.round((topVotes / totalSucc) * 100)}%`
+                      }
+                      if (consensus?.agreement_rate !== undefined) {
+                        return `${(consensus.agreement_rate * 100).toFixed(0)}%`
+                      }
+                      return '—'
+                    })()}
                   </span>
                 </div>
                 <div className="consensus-metric-item">
                   <span className="metric-tiny-label">Confidence</span>
                   <span className="metric-tiny-value">
-                    {consensus?.confidence !== undefined
-                      ? `${(consensus.confidence * 100).toFixed(1)}%`
-                      : '—'}
+                    {consensus?.final_confidence !== undefined
+                      ? `${(consensus.final_confidence * 100).toFixed(1)}%`
+                      : consensus?.confidence !== undefined
+                        ? `${(consensus.confidence * 100).toFixed(1)}%`
+                        : '—'}
                   </span>
                 </div>
                 <div className="consensus-metric-item">
                   <span className="metric-tiny-label">Reporting Agents</span>
                   <span className="metric-tiny-value">
-                    {results.length} Evaluator{results.length !== 1 ? 's' : ''}
+                    {evalResult?.is_simulated
+                      ? `0 Real (${results.length} Simulated)`
+                      : `${results.length} Evaluator${results.length !== 1 ? 's' : ''}`}
                   </span>
                 </div>
                 {evalResult?.tcam && (
@@ -1090,6 +1112,15 @@ export function AgentAnalysisView({
                 )}
               </div>
             </div>
+
+            {evalResult?.is_simulated && (
+              <div className="consensus-alert consensus-alert--warning">
+                <AlertTriangle size={18} className="consensus-alert-icon" />
+                <div>
+                  <strong>Simulated Fallback Only (0 Real Reviewers):</strong> No operational live LLM providers were available for this evaluation, so mock responses are not counted toward real audit consensus.
+                </div>
+              </div>
+            )}
 
             {/* Disagreement banner if agents had conflicting findings */}
             {hasDisagreement && (

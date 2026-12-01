@@ -111,6 +111,15 @@ def _configure_test_environment():
             )
         )
 
+    # Prevent accidental live paid LLM API calls during automated test suites unless explicitly enabled.
+    if os.getenv("PRIVACY_AI_LIVE_AGENT_TESTS") != "1":
+        patches.append(
+            patch(
+                "backend.agents.provider_health.global_health_service.get_available_evaluators",
+                return_value=[],
+            )
+        )
+
     for p in patches:
         p.start()
 

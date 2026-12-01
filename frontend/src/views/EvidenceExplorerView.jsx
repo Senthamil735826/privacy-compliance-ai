@@ -22,6 +22,7 @@ export function EvidenceExplorerView({
   evidenceSelectionRequest = null,
   onNavigate,
   onSelectIndicatorForAgent,
+  liveAgentStatus = null,
 }) {
   const [selectedId, setSelectedId] = useState(null)
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
@@ -291,6 +292,8 @@ export function EvidenceExplorerView({
                 }
               }}
               relatedIndicators={relatedIndicators}
+              agentWorkflow={analysis?.agent_workflow || null}
+              liveAgentStatus={liveAgentStatus}
             />
           </div>
         </div>

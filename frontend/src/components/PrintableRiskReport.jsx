@@ -25,8 +25,16 @@ function getRiskBadgeStyle(level) {
 export function PrintableRiskReport({ reportData, className = '' }) {
   if (!reportData) return null
 
-  const { auditName, auditDate, profile, estimatedRisk, riskFindings, conclusion, disclaimer } =
-    reportData
+  const {
+    auditName,
+    auditDate,
+    profile,
+    estimatedRisk,
+    riskFindings,
+    agentVerification,
+    conclusion,
+    disclaimer,
+  } = reportData
 
   const profileRows = buildProfileRows(profile)
 
@@ -143,15 +151,49 @@ export function PrintableRiskReport({ reportData, className = '' }) {
         )}
       </section>
 
-      {/* 4. Conclusion and Recommendation */}
+      {/* 4. Role-Based Agent & Evidence Verification */}
       <section className="report-sheet-section">
-        <h3 className="report-sheet-heading">4. Conclusion and Recommendation</h3>
+        <h3 className="report-sheet-heading">4. Role-Based Agent &amp; Evidence Verification</h3>
+        <div className="report-agent-verification-box">
+          <div className="report-agent-metrics">
+            <span>
+              <strong>Deterministic Rules:</strong> {agentVerification?.deterministicChecked ?? 40} checked
+            </span>
+            <span>
+              <strong>Evidence Verifier:</strong> {agentVerification?.verifiedQuotes ?? 0}/{agentVerification?.totalQuotes ?? 0} quotes verified
+            </span>
+            <span>
+              <strong>Live AI Consensus:</strong> {agentVerification?.aiReviewedCount ?? 0} indicator(s) ({(agentVerification?.aiReviewedCategories || []).length}/7 categories)
+            </span>
+            <span>
+              <strong>Disagreements:</strong> {agentVerification?.disagreementsCount ?? 0}
+            </span>
+          </div>
+          <p className="report-sheet-paragraph" style={{ marginTop: '6px', marginBottom: '4px' }}>
+            {agentVerification?.summaryText}
+          </p>
+          {agentVerification?.realProvidersUsed?.length > 0 && (
+            <p className="report-sheet-muted" style={{ margin: '2px 0' }}>
+              <strong>Operational Providers:</strong> {agentVerification.realProvidersUsed.join(', ')}
+            </p>
+          )}
+          {agentVerification?.unavailableProviders?.length > 0 && (
+            <p className="report-sheet-muted" style={{ margin: '2px 0' }}>
+              <strong>Unavailable Providers:</strong> {agentVerification.unavailableProviders.join(', ')}
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* 5. Conclusion and Recommendation */}
+      <section className="report-sheet-section">
+        <h3 className="report-sheet-heading">5. Conclusion and Recommendation</h3>
         <p className="report-sheet-paragraph">{conclusion}</p>
       </section>
 
-      {/* 5. Disclaimer */}
+      {/* 6. Disclaimer */}
       <section className="report-sheet-section">
-        <h3 className="report-sheet-heading">5. Disclaimer</h3>
+        <h3 className="report-sheet-heading">6. Disclaimer</h3>
         <div className="report-disclaimer-box">{disclaimer}</div>
       </section>
     </article>

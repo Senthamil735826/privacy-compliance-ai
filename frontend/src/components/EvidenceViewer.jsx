@@ -21,6 +21,8 @@ export function EvidenceViewer({
   onSelectRelatedIndicator,
   onNavigateToAgents,
   relatedIndicators = [],
+  agentWorkflow = null,
+  liveAgentStatus = null,
 }) {
   const [activeTab, setActiveTab] = useState('evidence') // 'evidence' | 'evaluation' | 'agents' | 'related'
   const [showPageNumbers, setShowPageNumbers] = useState(true)
@@ -72,6 +74,14 @@ export function EvidenceViewer({
   const matchedBy = indicator.result?.matched_by || 'NONE'
   const anyMatches = indicator.result?.any_matches || []
   const tcam = indicator.result?.tcam
+  const agentReview = indicator.result?.agent_review || null
+  const verifiedQuoteCount = evidenceList.filter(
+    (ev) => typeof ev === 'object' && ev !== null && ev.verified_in_source !== false
+  ).length
+  const liveReadyProvidersCount = (
+    agentWorkflow?.ready_providers ||
+    Object.values(liveAgentStatus?.providers || {}).filter((p) => p?.is_available)
+  ).length
 
   const firstEvidence = evidenceList[0]
   const firstEvidenceText = typeof firstEvidence === 'string' ? firstEvidence : firstEvidence?.text || ''
@@ -153,7 +163,15 @@ export function EvidenceViewer({
           aria-selected={activeTab === 'agents'}
           aria-controls="tabpanel-agents"
         >
-          <span>Multi-Agent Consensus (5)</span>
+          <span>
+            Multi-Agent Consensus (
+            {agentReview?.evaluations
+              ? agentReview.evaluations.length
+              : agentReview
+                ? '0'
+                : 'Unreviewed'}
+            )
+          </span>
         </button>
 
 
@@ -325,9 +343,11 @@ export function EvidenceViewer({
             <div className="agent-results-container">
               <div className="agent-results-header">
                 <div className="agent-header-info">
-                  <h4 className="agent-results-title">Multi-LLM Evaluator Consensus</h4>
+                  <h4 className="agent-results-title">Role-Based Specialist &amp; Multi-LLM Consensus</h4>
                   <p className="agent-results-sub">
-                    Cross-examine this indicator with six distinct LLM architectures for high-assurance compliance.
+                    {agentReview
+                      ? `Reviewed under ${agentReview.specialist_role || indicator.primaryName || indicator.primary} using live verified providers only.`
+                      : 'Shows verified deterministic quote checks and any live multi-LLM consensus run for this indicator.'}
                   </p>
                 </div>
                 {onNavigateToAgents && (
@@ -337,35 +357,121 @@ export function EvidenceViewer({
                     onClick={() => onNavigateToAgents(indicator)}
                   >
                     <Sparkles size={14} />
-                    <span>Run Multi-Agent Audit</span>
+                    <span>{agentReview ? 'Re-run in Agent Analysis' : 'Run Multi-Agent Audit'}</span>
                   </button>
                 )}
               </div>
 
-              <div className="agent-cards-grid">
-                {[
-                  { name: 'Google Gemini', model: 'gemini-3.5-flash', status: 'Ready' },
-                  { name: 'Groq LPU Engine', model: 'openai/gpt-oss-20b', status: 'Ready' },
-                  { name: 'OpenRouter', model: 'openai/gpt-4o-mini', status: 'Ready' },
-                  { name: 'Cohere Command', model: 'command-r-plus', status: 'Ready' },
-                  { name: 'Kimi Moonshot AI', model: 'kimi-k3', status: 'Configured' },
-                ].map((agent, i) => (
-
-                  <div key={i} className="agent-item-card">
-                    <div className="agent-item-top">
-                      <span className="agent-dot" />
-                      <span className="agent-name">{agent.name}</span>
-                      <span className="agent-pill-ready">{agent.status}</span>
-                    </div>
-                    <span className="agent-model-code">{agent.model}</span>
-                    <p className="agent-verdict-summary">
-                      {isMatched
-                        ? 'Confirmed verifiable passage aligns with disclosure duties.'
-                        : 'Identified potential disclosure deficit in policy text.'}
-                    </p>
-                  </div>
-                ))}
+              {/* Evidence Verifier Provenance Box */}
+              <div className="agent-verifier-box">
+                <div className="agent-verifier-top">
+                  <strong>Evidence Verifier (Code Tool)</strong>
+                  <span className={`badge ${evidenceCount > 0 && verifiedQuoteCount > 0 ? 'badge--success' : 'badge--neutral'}`}>
+                    {evidenceCount > 0
+                      ? `${verifiedQuoteCount}/${evidenceCount} Quote(s) Confirmed in Source`
+                      : 'No Supporting Quote Extracted'}
+                  </span>
+                </div>
+                <p className="agent-verifier-desc">
+                  {evidenceCount > 0
+                    ? `Rule matching (${matchedBy}) extracted ${evidenceCount} quote(s); retained page ${resolvedPage} and source provenance.`
+                    : 'Deterministic rule matching found no matching passage for this indicator in the policy text.'}
+                </p>
               </div>
+
+              {agentReview ? (
+                <>
+                  {agentReview.is_simulated && (
+                    <div className="workflow-alert workflow-alert--warning" role="alert">
+                      <AlertTriangle size={16} />
+                      <div>
+                        <strong>Simulated Fallback Only</strong>
+                        <p>No operational live AI providers were available; simulated responses are not counted as real reviewers.</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {agentReview.aggregation && (
+                    <div className="agent-consensus-summary-box">
+                      <div className="agent-consensus-row">
+                        <span>
+                          Aggregated Decision:{' '}
+                          <strong style={{ textTransform: 'uppercase' }}>
+                            {agentReview.aggregation.final_decision || 'inconclusive'}
+                          </strong>
+                        </span>
+                        <span className="badge badge--neutral">
+                          Confidence: {Math.round((agentReview.aggregation.final_confidence || 0) * 100)}%
+                        </span>
+                        <span className="badge badge--neutral">
+                          Evaluators: {agentReview.evaluations?.length || 0} / {agentReview.requested_evaluators || 1} requested
+                        </span>
+                      </div>
+                      {agentReview.has_disagreement && (
+                        <div className="agent-disagreement-note">
+                          <AlertTriangle size={14} />
+                          <span>
+                            Disagreement detected among evaluators — consensus confidence was adjusted.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {Array.isArray(agentReview.failed_evaluations) && agentReview.failed_evaluations.length > 0 && (
+                    <div className="workflow-alert workflow-alert--error" role="alert">
+                      <AlertTriangle size={15} />
+                      <div>
+                        <strong>Isolated Provider Failures ({agentReview.failed_evaluations.length})</strong>
+                        <p>
+                          {agentReview.failed_evaluations
+                            .map((f) => `${f.agent_name}: ${f.message || f.error || f.error_type}`)
+                            .join(' | ')}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="agent-cards-grid">
+                    {(agentReview.evaluations || []).map((ev, i) => (
+                      <div key={`${ev.agent_name || 'eval'}-${i}`} className="agent-item-card">
+                        <div className="agent-item-top">
+                          <span className="agent-dot" />
+                          <span className="agent-name">{ev.agent_name}</span>
+                          <span className="agent-pill-ready">
+                            {Math.round((ev.confidence || 0) * 100)}%
+                          </span>
+                        </div>
+                        <span className="agent-model-code">Verdict: {ev.decision}</span>
+                        <p className="agent-verdict-summary">
+                          {ev.rationale || 'No additional rationale returned by provider.'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="agent-not-reviewed-box">
+                  <strong>Live AI Specialist Review Not Executed on This Indicator</strong>
+                  <p>
+                    {!hasAnalysis
+                      ? 'Run a policy audit first to inspect deterministic checks and AI specialist evaluations.'
+                      : !isMatched
+                        ? 'No verified policy disclosure text matched this indicator, so external AI providers were not called to avoid guessing missing policy claims.'
+                        : liveReadyProvidersCount === 0
+                          ? 'No verified live AI providers were operational during this audit. Simulated agents are never substituted as real reviewers.'
+                          : 'This indicator was verified by the deterministic IndicatorEngine and Evidence Verifier. Click "Run Multi-Agent Audit" to cross-examine this specific indicator across live ready providers.'}
+                  </p>
+                  {Array.isArray(agentWorkflow?.unavailable_providers) && agentWorkflow.unavailable_providers.length > 0 && (
+                    <p className="agent-not-reviewed-meta">
+                      Unavailable providers reported by live health check:{' '}
+                      {agentWorkflow.unavailable_providers
+                        .map((p) => `${p.name} (${p.status_label || p.status})`)
+                        .join(', ')}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

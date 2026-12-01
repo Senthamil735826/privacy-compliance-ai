@@ -2,6 +2,12 @@
 
 from backend.agents.agent_pipeline import PrivacyAgentPipeline
 from backend.agents.aggregation import AggregationResult, ConsensusAggregator
+from backend.agents.audit_workflow import (
+    CATEGORY_SPECIALIST_SPECS,
+    build_agent_roster,
+    run_role_based_audit_workflow,
+    verify_indicator_evidence,
+)
 from backend.agents.base_evaluator import BaseLLMEvaluator
 from backend.agents.claude_evaluator import ClaudeEvaluator
 from backend.agents.cohere_evaluator import CohereEvaluator
@@ -44,6 +50,7 @@ __all__ = [
     "AggregationResult",
     "AuthFailureError",
     "BaseLLMEvaluator",
+    "CATEGORY_SPECIALIST_SPECS",
     "ClaudeEvaluator",
     "CohereEvaluator",
     "ConsensusAggregator",
@@ -79,5 +86,8 @@ __all__ = [
     "TCAMResult",
     "TCAMRouter",
     "TimeoutNetworkError",
+    "build_agent_roster",
     "global_health_service",
+    "run_role_based_audit_workflow",
+    "verify_indicator_evidence",
 ]
