@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   UploadCloud,
   FileText,
@@ -11,7 +11,6 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react'
-import { StatusBadge } from '../components/StatusBadge'
 import { SectionAuditReport } from '../components/SectionAuditReport'
 import { PRIMARY_CATEGORIES } from '../data/indicatorsData'
 
@@ -45,7 +44,6 @@ export function AnalyzePolicyView({
     return trimmed
   }
 
-  const controllerName = getExtractedValue(docMeta.organization)
   const effectiveDate = getExtractedValue(docMeta.effective_date)
   const policyVersion = getExtractedValue(docMeta.version)
 

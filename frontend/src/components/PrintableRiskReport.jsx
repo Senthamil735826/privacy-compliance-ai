@@ -31,7 +31,6 @@ export function PrintableRiskReport({ reportData, className = '' }) {
     profile,
     estimatedRisk,
     riskFindings,
-    agentVerification,
     conclusion,
     disclaimer,
   } = reportData
@@ -46,17 +45,14 @@ export function PrintableRiskReport({ reportData, className = '' }) {
         <h2 className="report-sheet-title">{auditName}</h2>
         <div className="report-sheet-meta">
           <span>
-            <strong>Audit Name:</strong> {auditName}
-          </span>
-          <span>
             <strong>Audit Date:</strong> {auditDate}
           </span>
         </div>
       </header>
 
-      {/* 1. Company and App Profile */}
+      {/* 1. App and Policy Details */}
       <section className="report-sheet-section">
-        <h3 className="report-sheet-heading">1. Company and App Profile</h3>
+        <h3 className="report-sheet-heading">1. App and Policy Details</h3>
         {profileRows.length > 0 ? (
           <dl className="report-profile-grid">
             {profileRows.map((row) => (
@@ -68,7 +64,7 @@ export function PrintableRiskReport({ reportData, className = '' }) {
           </dl>
         ) : (
           <p className="report-sheet-muted">
-            No app name, document title, policy date, or version details were found in the submitted material.
+            No verified app or policy details were provided.
           </p>
         )}
       </section>
@@ -105,9 +101,9 @@ export function PrintableRiskReport({ reportData, className = '' }) {
         </div>
       </section>
 
-      {/* 3. Risk Findings */}
+      {/* 3. Findings and Evidence */}
       <section className="report-sheet-section">
-        <h3 className="report-sheet-heading">3. Risk Findings</h3>
+        <h3 className="report-sheet-heading">3. Findings and Evidence</h3>
         {riskFindings.length > 0 ? (
           <div className="report-findings-list">
             {riskFindings.map((finding, idx) => (
@@ -121,13 +117,7 @@ export function PrintableRiskReport({ reportData, className = '' }) {
                       className="report-risk-pill"
                       style={getRiskBadgeStyle(finding.riskLevel)}
                     >
-                      {finding.riskLevel} Risk
-                    </span>
-                    <span className="report-metric-pill">
-                      Likelihood: {finding.likelihoodLabel}
-                    </span>
-                    <span className="report-metric-pill">
-                      Impact: {finding.impactLabel}
+                      Review priority: {finding.riskLevel}
                     </span>
                   </div>
                 </div>
@@ -138,6 +128,11 @@ export function PrintableRiskReport({ reportData, className = '' }) {
                   <blockquote className="report-finding-excerpt">
                     "{finding.excerpt}"
                   </blockquote>
+                )}
+                {finding.sourcePage && (
+                  <p className="report-sheet-muted" style={{ margin: '4px 0 0' }}>
+                    Source: Page {finding.sourcePage}
+                  </p>
                 )}
               </div>
             ))}
@@ -151,49 +146,15 @@ export function PrintableRiskReport({ reportData, className = '' }) {
         )}
       </section>
 
-      {/* 4. Role-Based Agent & Evidence Verification */}
+      {/* 4. Recommendation */}
       <section className="report-sheet-section">
-        <h3 className="report-sheet-heading">4. Role-Based Agent &amp; Evidence Verification</h3>
-        <div className="report-agent-verification-box">
-          <div className="report-agent-metrics">
-            <span>
-              <strong>Deterministic Rules:</strong> {agentVerification?.deterministicChecked ?? 40} checked
-            </span>
-            <span>
-              <strong>Evidence Verifier:</strong> {agentVerification?.verifiedQuotes ?? 0}/{agentVerification?.totalQuotes ?? 0} quotes verified
-            </span>
-            <span>
-              <strong>Live AI Consensus:</strong> {agentVerification?.aiReviewedCount ?? 0} indicator(s) ({(agentVerification?.aiReviewedCategories || []).length}/7 categories)
-            </span>
-            <span>
-              <strong>Disagreements:</strong> {agentVerification?.disagreementsCount ?? 0}
-            </span>
-          </div>
-          <p className="report-sheet-paragraph" style={{ marginTop: '6px', marginBottom: '4px' }}>
-            {agentVerification?.summaryText}
-          </p>
-          {agentVerification?.realProvidersUsed?.length > 0 && (
-            <p className="report-sheet-muted" style={{ margin: '2px 0' }}>
-              <strong>Operational Providers:</strong> {agentVerification.realProvidersUsed.join(', ')}
-            </p>
-          )}
-          {agentVerification?.unavailableProviders?.length > 0 && (
-            <p className="report-sheet-muted" style={{ margin: '2px 0' }}>
-              <strong>Unavailable Providers:</strong> {agentVerification.unavailableProviders.join(', ')}
-            </p>
-          )}
-        </div>
-      </section>
-
-      {/* 5. Conclusion and Recommendation */}
-      <section className="report-sheet-section">
-        <h3 className="report-sheet-heading">5. Conclusion and Recommendation</h3>
+        <h3 className="report-sheet-heading">4. Recommendation</h3>
         <p className="report-sheet-paragraph">{conclusion}</p>
       </section>
 
-      {/* 6. Disclaimer */}
+      {/* 5. Scope and Limitations */}
       <section className="report-sheet-section">
-        <h3 className="report-sheet-heading">6. Disclaimer</h3>
+        <h3 className="report-sheet-heading">5. Scope and Limitations</h3>
         <div className="report-disclaimer-box">{disclaimer}</div>
       </section>
     </article>

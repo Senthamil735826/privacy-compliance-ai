@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Sparkles,
   Bot,
   AlertTriangle,
   CheckCircle2,
@@ -10,11 +9,9 @@ import {
   Play,
   RotateCcw,
   ShieldCheck,
-  ChevronDown,
   Info,
   RefreshCw,
   Clock,
-  ExternalLink,
   Sliders,
   Layers,
   FileText,
@@ -38,10 +35,9 @@ export function AgentAnalysisView({
   activeAppName = '',
   auditLoading = false,
   onUpdateIndicatorAgentReview = null,
-  onInspectIndicator = null,
 }) {
   const [providerStatus, setProviderStatus] = useState(null)
-  const [loadingStatus, setLoadingStatus] = useState(true)
+  const [, setLoadingStatus] = useState(true)
   const [checkingProvider, setCheckingProvider] = useState({})
   const [checkingAll, setCheckingAll] = useState(false)
 
@@ -59,23 +55,24 @@ export function AgentAnalysisView({
   const [evalError, setEvalError] = useState('')
 
   // Fetch /api/agents/status on mount
-  const fetchStatus = async (force = false) => {
-    try {
-      const url = force ? '/api/agents/status?force=true' : '/api/agents/status'
-      const res = await fetch(url)
-      if (res.ok) {
-        const data = await res.json()
-        setProviderStatus(data)
-      }
-    } catch (err) {
-      console.error('Failed to load agent status:', err)
-    } finally {
-      setLoadingStatus(false)
-    }
-  }
-
   useEffect(() => {
-    fetchStatus()
+    let active = true
+    fetch('/api/agents/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setProviderStatus(data)
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load agent status:', err)
+      })
+      .finally(() => {
+        if (active) setLoadingStatus(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   // Manual Check Connection for a single provider
@@ -128,14 +125,16 @@ export function AgentAnalysisView({
 
   // Sync if targetIndicator prop changes
   useEffect(() => {
-    if (targetIndicator?.id) {
+    if (!targetIndicator?.id) return undefined
+    const frameId = requestAnimationFrame(() => {
       setSelectedIndId(targetIndicator.id)
       if (targetIndicator.customEvidence) {
         setEvidenceText(targetIndicator.customEvidence)
       } else if (targetIndicator.evidence?.[0]) {
         setEvidenceText(extractEvidenceString(targetIndicator.evidence[0]))
       }
-    }
+    })
+    return () => cancelAnimationFrame(frameId)
   }, [targetIndicator])
 
   // Current indicator metadata
@@ -174,6 +173,10 @@ export function AgentAnalysisView({
 
       const data = await response.json()
       if (!response.ok) {
+        if (response.status === 429) {
+          const retry = response.headers?.get?.('Retry-After')
+          throw new Error(data.detail || `Too many requests. Please wait ${retry || 'a moment'} seconds before retrying.`)
+        }
         throw new Error(data.detail || 'Evaluation failed on backend.')
       }
 
@@ -212,7 +215,7 @@ export function AgentAnalysisView({
   const hasDisagreement = decisionsSet.size > 1
 
   // Status badge config
-  const getStatusBadgeConfig = (status, isAvailable) => {
+  const getStatusBadgeConfig = (status) => {
     switch (status) {
       case 'READY':
         return {

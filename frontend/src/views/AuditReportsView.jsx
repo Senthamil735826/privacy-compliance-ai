@@ -1,16 +1,10 @@
-import React, { useMemo } from 'react'
+import { useMemo } from 'react'
 import {
   FileCheck,
   Download,
   Printer,
   FileText,
   CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  Scale,
-  GitBranch,
-  ShieldAlert,
-  Info,
 } from 'lucide-react'
 import {
   SECONDARY_INDICATORS,

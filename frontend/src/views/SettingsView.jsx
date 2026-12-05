@@ -1,11 +1,8 @@
-import React, { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Settings,
   Server,
   Shield,
   Key,
-  Database,
-  ExternalLink,
   CheckCircle2,
   AlertCircle,
   RefreshCw,
@@ -32,7 +29,20 @@ export function SettingsView({ apiOnline }) {
   }
 
   useEffect(() => {
-    checkHealth()
+    let active = true
+    fetch('/api/agents/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setAgentStatus(data)
+        }
+      })
+      .catch((err) => {
+        console.error(err)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   const providers = agentStatus?.providers || {}
@@ -125,7 +135,6 @@ export function SettingsView({ apiOnline }) {
               }).map(([key, meta]) => {
 
                 const live = providers[key]
-                const isConfigured = Boolean(live?.configured)
                 const model = live?.model || meta.defaultModel
 
                 return (

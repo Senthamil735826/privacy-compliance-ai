@@ -1,14 +1,12 @@
-import React, { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   BookOpen,
   Search,
   UploadCloud,
   FileText,
-  CheckCircle2,
   Trash2,
   ArrowRight,
   Clock,
-  HardDrive,
   Eye,
   Download,
   Smartphone,

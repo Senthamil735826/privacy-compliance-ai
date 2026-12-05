@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import { Sidebar } from './components/Sidebar'
 import { Topbar } from './components/Topbar'
@@ -17,9 +17,27 @@ import { savePdfById, getPdfById, deletePdfById } from './data/pdfStorage'
 
 const LOCAL_STORAGE_KEY = 'symbolon_policy_library_v1'
 
+function formatApiError(response, data, fallback) {
+  if (response?.status === 429) {
+    const retryAfter = response.headers?.get?.('Retry-After')
+    return (
+      (typeof data?.detail === 'string' && data.detail) ||
+      `Too many requests. Please wait ${retryAfter || 'a moment'} seconds before trying again.`
+    )
+  }
+  if (response?.status === 401) {
+    return (
+      (typeof data?.detail === 'string' && data.detail) ||
+      'Unauthorized: this API endpoint requires a valid access token.'
+    )
+  }
+  return typeof data?.detail === 'string' ? data.detail : fallback
+}
+
 export default function App() {
   const [currentView, setCurrentView] = useState(() => {
     const hash = window.location.hash.replace('#', '')
+    if (hash === 'analyze') return 'overview'
     return hash || 'overview'
   })
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
@@ -37,7 +55,6 @@ export default function App() {
     }
     window.addEventListener('hashchange', handleHashChange)
     if (window.location.hash === '#analyze') {
-      setCurrentView('overview')
       window.location.hash = '#overview'
     }
     return () => window.removeEventListener('hashchange', handleHashChange)
@@ -196,7 +213,11 @@ export default function App() {
   // Save library changes to localStorage (without binary fileObject)
   useEffect(() => {
     try {
-      const serializable = library.map(({ fileObject, ...rest }) => rest)
+      const serializable = library.map((entry) => {
+        const copy = { ...entry }
+        delete copy.fileObject
+        return copy
+      })
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(serializable))
     } catch (e) {
       console.error('Failed to save policy library to localStorage:', e)
@@ -294,11 +315,7 @@ export default function App() {
       }
 
       if (!response.ok) {
-        throw new Error(
-          typeof data.detail === 'string'
-            ? data.detail
-            : 'The backend was unable to process this file.'
-        )
+        throw new Error(formatApiError(response, data, 'The backend was unable to process this file.'))
       }
 
       if (data.status !== 'success' || !Array.isArray(data.indicators) || !data.compliance_summary) {
@@ -394,11 +411,7 @@ export default function App() {
       }
 
       if (!response.ok) {
-        throw new Error(
-          typeof data.detail === 'string'
-            ? data.detail
-            : 'The backend was unable to audit the pasted text.'
-        )
+        throw new Error(formatApiError(response, data, 'The backend was unable to audit the pasted text.'))
       }
 
       if (data.status !== 'success' || !Array.isArray(data.indicators) || !data.compliance_summary) {
@@ -453,12 +466,14 @@ export default function App() {
     setError('')
   }
 
+  const initialLibraryRef = useRef(library)
+
   // Persist library metadata in localStorage and hydrate saved PDFs from IndexedDB on mount
   useEffect(() => {
     let cancelled = false
     async function hydrateLibraryPdfs() {
       const updates = await Promise.all(
-        library.map(async (entry) => {
+        initialLibraryRef.current.map(async (entry) => {
           if (entry.fileObject instanceof Blob || !entry.name?.toLowerCase().endsWith('.pdf')) {
             return null
           }

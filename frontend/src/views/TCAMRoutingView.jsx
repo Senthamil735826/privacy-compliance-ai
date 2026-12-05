@@ -1,13 +1,10 @@
-import React, { useState, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import {
   GitBranch,
   Info,
   Sliders,
-  CheckCircle2,
-  AlertTriangle,
   Layers,
   ArrowRight,
-  ExternalLink,
   Search,
   Sparkles,
   ShieldCheck,
@@ -17,7 +14,6 @@ import {
   SECONDARY_INDICATORS,
   PRIMARY_CATEGORIES,
   PRIMARY_MAP,
-  CALIBRATED_INHERENT_DIFFICULTY,
   calculateDeterministicTCAM,
 } from '../data/indicatorsData'
 

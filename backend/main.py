@@ -28,12 +28,13 @@ if "backend" not in sys.modules and not (_PROJECT_ROOT / "backend" / "__init__.p
 
 from typing import Optional
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from backend.audit_persistence import persist_audit_response
 from backend.database import Base, engine as database_engine
+from backend.security import enforce_ai_endpoint_guard
 
 try:
     from backend.vector_store.search_service import SemanticSearchService
@@ -290,7 +291,14 @@ async def upload_policy(
     app_name: Optional[str] = Form(default=None),
     enrich_tcam: bool = False,
     run_agents: bool = True,
+    request: Request = None,
 ):
+    enforce_ai_endpoint_guard(
+        request,
+        bucket="ai_audit",
+        default_limit=10,
+        env_var="RATE_LIMIT_AI_PER_MIN",
+    )
 
     # STEP 1: Validate uploaded file
     if not file.filename or not file.filename.lower().endswith(".pdf"):
@@ -311,8 +319,8 @@ async def upload_policy(
     temp_file_path = None
 
     try:
-        # STEP 2: Read uploaded PDF
-        file_content = await file.read()
+        # STEP 2: Read uploaded PDF with size limit
+        file_content = await _read_upload_with_limit(file)
 
         if not file_content:
             raise HTTPException(
@@ -578,6 +586,25 @@ def get_sample_policy():
 
 SUPPORTED_DOCUMENT_EXTENSIONS = (".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg")
 MAX_PASTED_WORDS = 10000
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB upload cap
+
+
+async def _read_upload_with_limit(upload_file: UploadFile, max_bytes: int = MAX_UPLOAD_BYTES) -> bytes:
+    """Read an uploaded file in chunks while enforcing a hard maximum byte limit."""
+    chunks: list[bytes] = []
+    total_read = 0
+    while True:
+        chunk = await upload_file.read(1024 * 1024)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded file exceeds the {max_bytes // (1024 * 1024)} MB size limit.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _count_words(text: str) -> int:
@@ -656,9 +683,10 @@ def _extract_text_from_docx_bytes(content: bytes) -> str:
 
 
 def _extract_text_from_image_bytes(content: bytes) -> str:
-    """Extract text from an image using OCR when available on the server."""
+    """Extract text from an image using OCR with EXIF rotation & grayscale normalization."""
     try:
         image_mod = importlib.import_module("PIL.Image")
+        image_ops_mod = importlib.import_module("PIL.ImageOps")
         pytesseract = importlib.import_module("pytesseract")
     except ImportError as exc:
         raise HTTPException(
@@ -671,8 +699,19 @@ def _extract_text_from_image_bytes(content: bytes) -> str:
 
     try:
         img = image_mod.open(io.BytesIO(content))
+        img = image_ops_mod.exif_transpose(img).convert("L")
         return pytesseract.image_to_string(img)
+    except HTTPException:
+        raise
     except Exception as exc:
+        if type(exc).__name__ == "TesseractNotFoundError":
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Tesseract OCR binary is not installed on this server. "
+                    "Please install Tesseract OCR or upload a PDF, Word (.docx), or text (.txt) file."
+                ),
+            ) from exc
         raise HTTPException(
             status_code=400,
             detail=(
@@ -792,6 +831,7 @@ def _extract_text_from_document_bytes(filename: str, file_content: bytes) -> tup
 
 @app.post("/api/policy/upload-document")
 async def upload_policy_document(
+    request: Request,
     file: UploadFile = File(...),
     additional_text: Optional[str] = Form(default=None),
     app_name: Optional[str] = Form(default=None),
@@ -799,6 +839,12 @@ async def upload_policy_document(
     run_agents: bool = True,
 ):
     """Upload a PDF, Word (.docx), text (.txt), or image (.png/.jpg) policy, optionally with pasted text, and audit it."""
+    enforce_ai_endpoint_guard(
+        request,
+        bucket="ai_audit",
+        default_limit=10,
+        env_var="RATE_LIMIT_AI_PER_MIN",
+    )
     filename = file.filename or ""
     lower_name = filename.lower()
     if not lower_name.endswith(SUPPORTED_DOCUMENT_EXTENSIONS):
@@ -811,7 +857,7 @@ async def upload_policy_document(
         _validate_pasted_word_limit(additional_text)
 
     try:
-        file_content = await file.read()
+        file_content = await _read_upload_with_limit(file)
         if not file_content:
             raise HTTPException(status_code=400, detail="The uploaded file is empty.")
 
@@ -867,18 +913,25 @@ async def upload_policy_document(
 
 
 class PolicyTextRequest(BaseModel):
-    text: str = Field(..., min_length=1, description="Pasted privacy policy text")
-    filename: str = Field(default="Pasted Policy Text", description="Display label for the pasted policy")
-    app_name: Optional[str] = Field(default=None, description="User-entered app name")
+    text: str = Field(..., min_length=1, max_length=150000, description="Pasted privacy policy text")
+    filename: str = Field(default="Pasted Policy Text", max_length=255, description="Display label for the pasted policy")
+    app_name: Optional[str] = Field(default=None, max_length=120, description="User-entered app name")
 
 
 @app.post("/api/policy/analyze-text")
 def analyze_policy_text(
+    http_request: Request,
     request: PolicyTextRequest,
     enrich_tcam: bool = False,
     run_agents: bool = True,
 ):
     """Audit pasted privacy policy text using the same compliance pipeline."""
+    enforce_ai_endpoint_guard(
+        http_request,
+        bucket="ai_audit",
+        default_limit=10,
+        env_var="RATE_LIMIT_AI_PER_MIN",
+    )
     if not request.text or not request.text.strip():
         raise HTTPException(status_code=400, detail="Please paste privacy policy text before starting the audit.")
     _validate_pasted_word_limit(request.text)
@@ -979,8 +1032,14 @@ def search_policy(request: PolicySearchRequest):
 # =========================================================
 
 @app.get("/api/agents/status")
-def get_agents_status(force: bool = False):
+def get_agents_status(request: Request, force: bool = False):
     """Return verified health status of LLM providers and role-based agent roster."""
+    enforce_ai_endpoint_guard(
+        request,
+        bucket="agent_probe" if force else "agent_status_read",
+        default_limit=6 if force else 60,
+        env_var="RATE_LIMIT_PROBE_PER_MIN" if force else "RATE_LIMIT_STATUS_PER_MIN",
+    )
     from backend.agents.audit_workflow import build_agent_roster
     from backend.agents.provider_health import global_health_service
 
@@ -994,8 +1053,14 @@ class CheckProviderRequest(BaseModel):
 
 
 @app.post("/api/agents/check")
-def check_provider_connection(request: CheckProviderRequest):
+def check_provider_connection(http_request: Request, request: CheckProviderRequest):
     """Manually check connection to one or all providers, bypassing cache."""
+    enforce_ai_endpoint_guard(
+        http_request,
+        bucket="agent_probe",
+        default_limit=6,
+        env_var="RATE_LIMIT_PROBE_PER_MIN",
+    )
     from backend.agents.audit_workflow import build_agent_roster
     from backend.agents.provider_health import global_health_service
 
@@ -1008,11 +1073,11 @@ def check_provider_connection(request: CheckProviderRequest):
 
 
 class AgentEvaluationRequest(BaseModel):
-    primary_indicator_id: str = Field(..., min_length=1)
-    indicator_id: str = Field(..., min_length=1)
-    indicator_description: str = Field(..., min_length=1)
-    evidence: str = Field(..., min_length=1)
-    document_id: Optional[str] = Field(default=None)
+    primary_indicator_id: str = Field(..., min_length=1, max_length=16)
+    indicator_id: str = Field(..., min_length=1, max_length=16)
+    indicator_description: str = Field(..., min_length=1, max_length=1000)
+    evidence: str = Field(..., min_length=1, max_length=4000)
+    document_id: Optional[str] = Field(default=None, max_length=120)
     inherent_difficulty: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     evidence_recall: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     evidence_dispersion: Optional[float] = Field(default=None, ge=0.0, le=1.0)
@@ -1020,8 +1085,14 @@ class AgentEvaluationRequest(BaseModel):
 
 
 @app.post("/api/agents/evaluate")
-def evaluate_indicator_with_agents(request: AgentEvaluationRequest):
+def evaluate_indicator_with_agents(http_request: Request, request: AgentEvaluationRequest):
     """Execute multi-agent compliance evaluation across active verified providers."""
+    enforce_ai_endpoint_guard(
+        http_request,
+        bucket="ai_audit",
+        default_limit=10,
+        env_var="RATE_LIMIT_AI_PER_MIN",
+    )
     from backend.agents import (
         DynamicScheduler,
         MockPrivacyEvaluator,

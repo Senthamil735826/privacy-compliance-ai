@@ -9180,21 +9180,6 @@ code, kbd, pre {
   font-weight: 600;
 }
 
-.report-agent-verification-box {
-  background: #f8fafc;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  padding: 10px 12px;
-  font-size: 0.85rem;
-}
-
-.report-agent-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: 0.8rem;
-}
-
 /* Role-based audit roster */
 .agent-roster-section {
   display: grid;

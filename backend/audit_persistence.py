@@ -2,7 +2,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import SessionLocal
 from backend.models import AuditRecord
-from backend.object_storage import delete_policy_file, upload_policy_file
+from backend.object_storage import ObjectStorageError, delete_policy_file, upload_policy_file
 
 
 def persist_audit_response(
@@ -21,13 +21,18 @@ def persist_audit_response(
         raise RuntimeError("The audit response did not include a document ID.")
 
     storage_key = None
+    storage_error = None
     if file_content is not None:
-        storage_key = upload_policy_file(
-            file_content,
-            filename or document.get("filename") or "policy-document",
-            content_type or "application/octet-stream",
-            audit_id,
-        )
+        try:
+            storage_key = upload_policy_file(
+                file_content,
+                filename or document.get("filename") or "policy-document",
+                content_type or "application/octet-stream",
+                audit_id,
+            )
+        except ObjectStorageError as exc:
+            storage_error = str(exc)
+            print("Object storage upload warning:", storage_error)
 
     summary = response_data.get("compliance_summary") or {}
     coverage = summary.get("coverage")
@@ -81,4 +86,6 @@ def persist_audit_response(
         "database": "PostgreSQL",
         "file_saved": storage_key is not None,
     }
+    if storage_error:
+        response_data["persistence"]["file_storage_warning"] = storage_error
     return response_data

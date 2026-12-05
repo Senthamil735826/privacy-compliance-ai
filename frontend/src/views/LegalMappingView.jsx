@@ -1,16 +1,8 @@
-import React, { useState, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import {
   Scale,
   Search,
-  Filter,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  ExternalLink,
   Info,
-  BookOpen,
-  ArrowRight,
-  ShieldCheck,
 } from 'lucide-react'
 import {
   SECONDARY_INDICATORS,
@@ -26,7 +18,7 @@ export function LegalMappingView({
 }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedPrimary, setSelectedPrimary] = useState('ALL')
-  const [selectedArticleFilter, setSelectedArticleFilter] = useState('ALL')
+  const [selectedArticleFilter] = useState('ALL')
   const [selectedIndicatorId, setSelectedIndicatorId] = useState('B7')
 
   // Map analysis indicators for quick lookup

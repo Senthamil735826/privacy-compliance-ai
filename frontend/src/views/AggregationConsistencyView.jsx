@@ -1,29 +1,19 @@
-import React, { useState, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import {
   Layers,
   ShieldAlert,
   CheckCircle2,
   AlertTriangle,
-  XCircle,
-  HelpCircle,
   Info,
-  Clock,
-  UserCheck,
-  RefreshCw,
-  ExternalLink,
-  GitBranch,
 } from 'lucide-react'
 import {
   SECONDARY_INDICATORS,
-  PRIMARY_MAP,
   performConsistencyVerification,
 } from '../data/indicatorsData'
 
 export function AggregationConsistencyView({
   analysis,
   activeDocumentName,
-  onNavigate,
-  onSelectIndicatorForAgent,
 }) {
   const [activeTab, setActiveTab] = useState('consistency') // 'consistency' | 'ira'
 

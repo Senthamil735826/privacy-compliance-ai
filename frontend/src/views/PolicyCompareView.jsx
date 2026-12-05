@@ -1,13 +1,8 @@
-import React, { useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   GitCompare,
   UploadCloud,
-  ArrowRight,
   CheckCircle2,
-  XCircle,
-  HelpCircle,
-  FileText,
-  AlertCircle,
   ArrowRightLeft,
 } from 'lucide-react'
 import { StatusBadge } from '../components/StatusBadge'
@@ -37,7 +32,7 @@ export function PolicyCompareView({
       const matchA = Boolean(mapA.get(sec.id))
       const matchB = Boolean(mapB.get(sec.id))
 
-      let deltaType = 'EQUAL' // EQUAL, ADDED_IN_B, REMOVED_IN_B, MISSING_BOTH
+      let deltaType
       if (matchA && matchB) {
         deltaType = 'BOTH_DETECTED'
       } else if (!matchA && matchB) {

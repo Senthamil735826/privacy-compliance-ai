@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { X, FileText, AlertCircle } from 'lucide-react'
 
 function getSearchSnippet(text) {
@@ -32,29 +32,39 @@ export function PdfViewerModal({
 
   useEffect(() => {
     if (!isOpen) {
-      setBlobUrl(null)
-      setLoadError('')
-      return
+      const frameId = requestAnimationFrame(() => {
+        setBlobUrl(null)
+        setLoadError('')
+      })
+      return () => cancelAnimationFrame(frameId)
     }
 
     if (!(file instanceof File || file instanceof Blob)) {
-      setBlobUrl(null)
-      setLoadError(
-        'The uploaded PDF is not available in this browser session. Please re-upload your privacy policy PDF to view the full document.'
-      )
-      return
+      const frameId = requestAnimationFrame(() => {
+        setBlobUrl(null)
+        setLoadError(
+          'The uploaded PDF is not available in this browser session. Please re-upload your privacy policy PDF to view the full document.'
+        )
+      })
+      return () => cancelAnimationFrame(frameId)
     }
 
     try {
       const url = URL.createObjectURL(file)
-      setBlobUrl(url)
-      setLoadError('')
+      const frameId = requestAnimationFrame(() => {
+        setBlobUrl(url)
+        setLoadError('')
+      })
       return () => {
+        cancelAnimationFrame(frameId)
         URL.revokeObjectURL(url)
       }
     } catch {
-      setBlobUrl(null)
-      setLoadError('Unable to open this PDF document in the viewer.')
+      const frameId = requestAnimationFrame(() => {
+        setBlobUrl(null)
+        setLoadError('Unable to open this PDF document in the viewer.')
+      })
+      return () => cancelAnimationFrame(frameId)
     }
   }, [isOpen, file])
 

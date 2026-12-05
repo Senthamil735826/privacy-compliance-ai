@@ -1,15 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  ShieldCheck,
   Search,
-  Filter,
   CheckCircle2,
   AlertTriangle,
   FileText,
   Sparkles,
   ChevronRight,
   X,
-  ExternalLink,
   Info,
 } from 'lucide-react'
 import { StatusBadge } from '../components/StatusBadge'

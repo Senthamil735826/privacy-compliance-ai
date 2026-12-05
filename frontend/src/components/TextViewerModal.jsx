@@ -1,4 +1,4 @@
-import React, { useEffect, Fragment } from 'react'
+import { useEffect, Fragment } from 'react'
 import { X, FileText } from 'lucide-react'
 
 function renderTextWithLinks(text) {

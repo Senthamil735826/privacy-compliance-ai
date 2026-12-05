@@ -387,4 +387,21 @@ def test_app_name_preserved_exact_and_never_guessed(client):
         assert res_omitted.json()["document"]["metadata"]["app_name"] is None
 
 
+def test_upload_oversized_file_rejected_413(client):
+    oversized = b"%PDF-1.4\n" + (b"0" * (10 * 1024 * 1024 + 100))
+    res_pdf = client.post(
+        "/api/policy/upload",
+        files={"file": ("huge.pdf", io.BytesIO(oversized), "application/pdf")},
+    )
+    assert res_pdf.status_code == 413
+    assert "10 MB" in res_pdf.json()["detail"]
+
+    res_doc = client.post(
+        "/api/policy/upload-document",
+        files={"file": ("huge.png", io.BytesIO(oversized), "image/png")},
+    )
+    assert res_doc.status_code == 413
+    assert "10 MB" in res_doc.json()["detail"]
+
+
 

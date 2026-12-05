@@ -490,9 +490,8 @@ export const PRIMARY_MAP = Object.fromEntries(
  * Implements: theta_i = w_h * H_i + w_s * S_i
  * Where S_i = 1 - [1/3 * R + 1/3 * (1-D) + 1/3 * (1-A)]
  */
-export function calculateDeterministicTCAM(indicator, totalChunks = 10) {
+export function calculateDeterministicTCAM(indicator) {
   const id = indicator.id
-  const primaryId = indicator.primary || 'A1'
   const inhDiff = CALIBRATED_INHERENT_DIFFICULTY[id] || 0.50
 
   const hasEvidence = indicator.matched && indicator.evidence && indicator.evidence.length > 0

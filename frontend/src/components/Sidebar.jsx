@@ -1,7 +1,6 @@
-import React, { useEffect } from 'react'
+import { useEffect } from 'react'
 import {
   LayoutDashboard,
-  UploadCloud,
   BookOpen,
   GitCompare,
   ShieldCheck,
@@ -12,8 +11,6 @@ import {
   Scale,
   FileCheck,
   Settings,
-  FileText,
-  CheckCircle2,
   X,
 } from 'lucide-react'
 import { BrandLogo } from './BrandLogo'
@@ -55,9 +52,6 @@ const NAV_SECTIONS = [
 export function Sidebar({
   currentView,
   onNavigate,
-  activeDocumentName,
-  matchedCount = 0,
-  totalCount = 40,
   isOpen = false,
   onCloseMobile,
 }) {

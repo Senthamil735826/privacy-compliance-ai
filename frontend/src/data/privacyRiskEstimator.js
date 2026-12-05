@@ -35,18 +35,21 @@ function getFindingRiskLevel(scorePercent) {
 }
 
 function assessFindingPractice(ind) {
-  const evidenceTexts = (ind.evidence || []).map((e) => e?.text || '').filter(Boolean)
+  const evidenceItems = (ind.evidence || []).filter((e) => e?.text)
+  const evidenceTexts = evidenceItems.map((e) => e.text)
   const combined = evidenceTexts.join(' ')
   const topic = ind.name || ind.id
 
   let impact = 1 // 1 = low, 2 = moderate, 3 = high
   let likelihood = 1 // 1 = low, 2 = moderate, 3 = high
   let reason = null
+  let reasonEvidencePattern = null
 
   if (HIGH_SENSITIVITY_PATTERN.test(combined)) {
     impact = 3
     likelihood = Math.max(likelihood, 2)
     reason = `${topic}: policy text describes collecting or handling sensitive, location, financial, or children's data.`
+    reasonEvidencePattern = HIGH_SENSITIVITY_PATTERN
   }
 
   if (BROAD_SHARING_PATTERN.test(combined)) {
@@ -55,6 +58,7 @@ function assessFindingPractice(ind) {
     reason =
       reason ||
       `${topic}: policy text describes sharing or transferring personal data with third parties, partners, or across borders.`
+    if (!reasonEvidencePattern) reasonEvidencePattern = BROAD_SHARING_PATTERN
   }
 
   if (TRACKING_PROFILING_PATTERN.test(combined)) {
@@ -63,6 +67,7 @@ function assessFindingPractice(ind) {
     reason =
       reason ||
       `${topic}: policy text describes device tracking, cookies, analytics, or automated profiling.`
+    if (!reasonEvidencePattern) reasonEvidencePattern = TRACKING_PROFILING_PATTERN
   }
 
   if (INDEFINITE_RETENTION_PATTERN.test(combined)) {
@@ -71,6 +76,7 @@ function assessFindingPractice(ind) {
     reason =
       reason ||
       `${topic}: policy text describes broad or open-ended data retention.`
+    if (!reasonEvidencePattern) reasonEvidencePattern = INDEFINITE_RETENTION_PATTERN
   }
 
   let safeguardAdjustment = 0
@@ -84,6 +90,10 @@ function assessFindingPractice(ind) {
   // Practice risk on [0, 1] from likelihood * impact minus documented safeguards
   const raw = Math.max(0, (likelihood * impact) / 9 - safeguardAdjustment)
   const scorePercent = Math.min(100, Math.max(0, Math.round(raw * 100)))
+  const supportingEvidence = (reasonEvidencePattern
+    ? evidenceItems.find((e) => reasonEvidencePattern.test(e.text))
+    : null) || evidenceItems[0]
+
   return {
     id: ind.id,
     topic,
@@ -95,7 +105,8 @@ function assessFindingPractice(ind) {
     impact,
     impactLabel: RATING_LABELS[impact] || 'Low',
     reason,
-    excerpt: evidenceTexts[0] || '',
+    excerpt: supportingEvidence?.text || '',
+    sourcePage: supportingEvidence?.page || supportingEvidence?.page_number || null,
     hasRiskSignal: likelihood > 1 || impact > 1,
   }
 }

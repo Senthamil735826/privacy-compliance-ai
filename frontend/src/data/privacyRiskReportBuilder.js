@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf'
 import { estimatePrivacyRiskFromFindings } from './privacyRiskEstimator.js'
 
 export const REPORT_DISCLAIMER =
-  'This report is an automated estimate based only on the submitted policy text. It does not verify the app’s actual practices, may be incomplete or inaccurate, and is not legal advice.'
+  'This is an automated review of the submitted policy text, not a legal determination. It does not verify the app’s actual practices, may be incomplete or inaccurate, and is not legal advice.'
 
 const PLACEHOLDER_VALUES = new Set([
   '',
@@ -155,34 +155,27 @@ function formatAuditDate(activeLibraryEntry) {
  */
 export function buildConclusionAndRecommendation(privacyRisk, riskFindings = []) {
   if (!privacyRisk || privacyRisk.insufficient) {
-    const supported = privacyRisk?.supportedCount ?? 0
-    const total = privacyRisk?.totalCount ?? 40
-    return `Only ${supported} of ${total} privacy topics had clear supporting text in the submitted material, which is not enough information to estimate privacy risk reliably. You should avoid sharing sensitive information until these privacy practices and missing disclosures are clarified, as the submitted text alone does not establish how data is handled.`
+    return 'Recommendation: The policy did not provide enough clear information for a reliable risk estimate. Avoid sharing sensitive information until the app’s data practices are clarified.'
   }
 
-  const gapCount = Math.max(0, (privacyRisk.totalCount || 40) - (privacyRisk.supportedCount || 0))
   const topTopics = riskFindings
     .slice(0, 3)
     .map((f) => f.topic)
     .filter(Boolean)
   const topicsPhrase =
     topTopics.length > 0
-      ? ` including ${topTopics.join(', ')}`
-      : ''
-  const gapSentence =
-    gapCount > 0
-      ? ` In addition, ${gapCount} of ${privacyRisk.totalCount} topics lacked clear policy text.`
+      ? ` Key areas include ${topTopics.join(', ')}.`
       : ''
 
   if (privacyRisk.label === 'High') {
-    return `Based on the submitted policy text, the audit produced a High estimated privacy risk (${privacyRisk.score}/100, ${privacyRisk.confidence.label}) driven by ${riskFindings.length} identified risk area${riskFindings.length === 1 ? '' : 's'}${topicsPhrase}.${gapSentence} Because of these potential exposure factors, you should avoid sharing sensitive information until concerns are clarified and review any opt-out or deletion controls carefully.`
+    return `Recommendation: Avoid sharing sensitive information until the identified practices are clarified.${topicsPhrase}`
   }
 
-  if (privacyRisk.label === 'Medium' || privacyRisk.confidence?.label === 'Low Confidence') {
-    return `Based on the submitted policy text, the audit produced a ${privacyRisk.label} estimated privacy risk (${privacyRisk.score}/100, ${privacyRisk.confidence.label})${topTopics.length > 0 ? `, with notable risk areas${topicsPhrase}` : ''}.${gapSentence} You should use the app cautiously, limit non-essential personal details, and check available privacy settings before granting broad permissions.`
+  if (privacyRisk.label === 'Medium') {
+    return `Recommendation: Use caution, limit non-essential personal details, and review privacy settings.${topicsPhrase}`
   }
 
-  return `Based on the submitted policy text, the audit produced a Low estimated privacy risk (${privacyRisk.score}/100, ${privacyRisk.confidence.label})${topTopics.length > 0 ? `, though some standard data-handling considerations remain${topicsPhrase}` : ''}.${gapSentence} You may consider using the app while maintaining normal privacy precautions and reviewing its permission controls, keeping in mind that policy text alone does not verify runtime practices.`
+  return `Recommendation: No high-priority concern was identified in the available policy text. Continue normal privacy precautions and review app permissions.${topicsPhrase}`
 }
 
 /**
@@ -224,30 +217,6 @@ export function buildAuditRiskReportData({
   const infoGapCount = Math.max(0, (privacyRisk.totalCount || 40) - (privacyRisk.supportedCount || 0))
   const conclusion = buildConclusionAndRecommendation(privacyRisk, riskFindings)
 
-  const wf = analysis.agent_workflow || null
-  const readyNames = (wf?.ready_providers || []).map((p) => p.name).filter(Boolean)
-  const unavailableNames = (wf?.unavailable_providers || [])
-    .map((p) => `${p.name} (${p.status_label || p.status || 'Unavailable'})`)
-    .filter(Boolean)
-  const agentVerification = {
-    hasWorkflow: Boolean(wf),
-    status: wf?.status || 'not_run',
-    deterministicChecked: wf?.total_deterministic_indicators ?? analysis.indicators.length,
-    verifiedQuotes: wf?.evidence_verification?.verified_quotes ?? 0,
-    totalQuotes: wf?.evidence_verification?.total_quotes ?? 0,
-    aiReviewedCount: wf?.reviewed_indicator_ids?.length ?? 0,
-    aiReviewedIndicatorIds: wf?.reviewed_indicator_ids || [],
-    aiReviewedCategories: wf?.reviewed_categories || [],
-    realProvidersUsed: readyNames,
-    unavailableProviders: unavailableNames,
-    disagreementsCount: wf?.disagreements?.length ?? 0,
-    failedEvaluationsCount: wf?.failed_evaluations?.length ?? 0,
-    mockAgentsUsed: Boolean(wf?.mock_agents_used),
-    summaryText:
-      wf?.coordination?.summary ||
-      'Deterministic rule matching and Evidence Verifier checked all 40 indicators; live AI consensus was not executed for this audit.',
-  }
-
   return {
     auditName,
     auditDate,
@@ -263,7 +232,6 @@ export function buildAuditRiskReportData({
       reasons: Array.isArray(privacyRisk.reasons) ? privacyRisk.reasons : [],
     },
     riskFindings,
-    agentVerification,
     conclusion,
     disclaimer: REPORT_DISCLAIMER,
   }
@@ -393,16 +361,17 @@ export function createAuditRiskPdfDocument(reportData) {
   doc.text(normalizePdfText(`Audit Date: ${reportData.auditDate}`), marginX + 5, titleY + 1)
   y = y - 4 + bannerHeight + 8
 
-  // ---- 1. Company and App Profile ----
-  drawSectionHeading(1, 'Company and App Profile')
+  // ---- 1. App and Policy Details ----
+  drawSectionHeading(1, 'App and Policy Details')
 
   const profileRows = buildProfileRows(reportData.profile)
 
   if (profileRows.length === 0) {
-    drawWrappedText(
-      'No app name, document title, policy date, or version details were found in the submitted material.',
-      { fontSize: 9.5, style: 'italic', color: [100, 116, 139] }
-    )
+    drawWrappedText('No verified app or policy details were provided.', {
+      fontSize: 9.5,
+      style: 'italic',
+      color: [100, 116, 139],
+    })
     y += 3
   } else {
     for (const row of profileRows) {
@@ -468,8 +437,8 @@ export function createAuditRiskPdfDocument(reportData) {
 
   y += riskBoxHeight + 5
 
-  // ---- 3. Risk Findings ----
-  drawSectionHeading(3, 'Risk Findings')
+  // ---- 3. Findings and Evidence ----
+  drawSectionHeading(3, 'Findings and Evidence')
 
   if (reportData.riskFindings.length === 0) {
     drawWrappedText(
@@ -485,11 +454,10 @@ export function createAuditRiskPdfDocument(reportData) {
       const fColors = getRiskColors(finding.riskLevel)
 
       const titleText = normalizePdfText(`${i + 1}. ${finding.topic}${finding.id ? ` (${finding.id})` : ''}`)
-      const metaText = normalizePdfText(
-        `Risk Level: ${finding.riskLevel}   |   Likelihood: ${finding.likelihoodLabel}   |   Impact: ${finding.impactLabel}`
-      )
+      const metaText = normalizePdfText(`Review priority: ${finding.riskLevel}`)
       const reasonText = normalizePdfText(finding.reason || '')
       const excerptText = normalizePdfText(finding.excerpt ? `"${finding.excerpt}"` : '')
+      const sourceText = finding.sourcePage ? `Source: Page ${finding.sourcePage}` : ''
 
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(10)
@@ -507,6 +475,7 @@ export function createAuditRiskPdfDocument(reportData) {
         5 +
         reasonLines.length * 4.4 +
         (excerptLines.length > 0 ? excerptLines.length * 4.2 + 5 : 0) +
+        (sourceText ? 4 : 0) +
         4
 
       // Keep intact on a page when it fits on one page; otherwise allow natural flow
@@ -580,51 +549,20 @@ export function createAuditRiskPdfDocument(reportData) {
         }
       }
 
+      if (sourceText) {
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(8)
+        doc.setTextColor(100, 116, 139)
+        doc.text(normalizePdfText(sourceText), marginX + 8.5, curY + 0.5)
+        curY += 3.5
+      }
+
       y = Math.max(startY + cardHeight + 2, curY + 5)
     }
   }
 
-  // ---- 4. Role-Based Agent & Evidence Verification ----
-  const av = reportData.agentVerification || {}
-  drawSectionHeading(4, 'Role-Based Agent & Evidence Verification')
-  drawWrappedText(
-    `Deterministic Scope: ${av.deterministicChecked ?? 40} indicators checked | ` +
-      `Evidence Verifier: ${av.verifiedQuotes ?? 0}/${av.totalQuotes ?? 0} quotes verified | ` +
-      `Live AI Specialist Consensus: ${av.aiReviewedCount ?? 0} indicator(s) across ${(av.aiReviewedCategories || []).length}/7 categories | ` +
-      `Disagreements: ${av.disagreementsCount ?? 0} | Failed Calls: ${av.failedEvaluationsCount ?? 0}`,
-    {
-      fontSize: 9.2,
-      style: 'bold',
-      color: [30, 41, 59],
-      lineHeight: 4.8,
-    }
-  )
-  drawWrappedText(av.summaryText || '', {
-    fontSize: 9.2,
-    style: 'normal',
-    color: [51, 65, 85],
-    lineHeight: 4.6,
-  })
-  if (Array.isArray(av.realProvidersUsed) && av.realProvidersUsed.length > 0) {
-    drawWrappedText(`Operational Real Providers Used: ${av.realProvidersUsed.join(', ')}`, {
-      fontSize: 9.0,
-      style: 'normal',
-      color: [21, 128, 61],
-      lineHeight: 4.5,
-    })
-  }
-  if (Array.isArray(av.unavailableProviders) && av.unavailableProviders.length > 0) {
-    drawWrappedText(`Unavailable Providers: ${av.unavailableProviders.join(', ')}`, {
-      fontSize: 8.8,
-      style: 'normal',
-      color: [100, 116, 139],
-      lineHeight: 4.4,
-    })
-  }
-  y += 4
-
-  // ---- 5. Conclusion and Recommendation ----
-  drawSectionHeading(5, 'Conclusion and Recommendation')
+  // ---- 4. Recommendation ----
+  drawSectionHeading(4, 'Recommendation')
   drawWrappedText(reportData.conclusion, {
     fontSize: 9.8,
     style: 'normal',
@@ -633,8 +571,8 @@ export function createAuditRiskPdfDocument(reportData) {
   })
   y += 5
 
-  // ---- 6. Disclaimer ----
-  drawSectionHeading(6, 'Disclaimer')
+  // ---- 5. Scope and Limitations ----
+  drawSectionHeading(5, 'Scope and Limitations')
   const disclaimerText = normalizePdfText(reportData.disclaimer)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9)

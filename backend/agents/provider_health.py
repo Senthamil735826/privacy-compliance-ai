@@ -263,30 +263,31 @@ class ProviderHealthService:
         evaluator = None
 
         try:
+            probe_timeout = 5.0
             if provider_id == "gemini":
                 from backend.agents.gemini_evaluator import GeminiEvaluator
                 evaluator = GeminiEvaluator(model=model, max_retries=0)
             elif provider_id == "groq":
                 from backend.agents.groq_evaluator import GroqEvaluator
-                evaluator = GroqEvaluator(model=model, timeout=12.0, max_retries=0)
+                evaluator = GroqEvaluator(model=model, timeout=probe_timeout, max_retries=0)
             elif provider_id == "openrouter":
                 from backend.agents.openrouter_evaluator import OpenRouterEvaluator
-                evaluator = OpenRouterEvaluator(model=model, timeout=12.0, max_retries=0)
+                evaluator = OpenRouterEvaluator(model=model, timeout=probe_timeout, max_retries=0)
             elif provider_id == "cohere":
                 from backend.agents.cohere_evaluator import CohereEvaluator
-                evaluator = CohereEvaluator(model=model, timeout=25.0, max_retries=0)
+                evaluator = CohereEvaluator(model=model, timeout=probe_timeout, max_retries=0)
             elif provider_id == "kimi":
                 from backend.agents.kimi_evaluator import KimiEvaluator
-                evaluator = KimiEvaluator(model=model, timeout=12.0, max_retries=0)
+                evaluator = KimiEvaluator(model=model, timeout=probe_timeout, max_retries=0)
             elif provider_id == "openai":
                 from backend.agents.openai_evaluator import OpenAIEvaluator
-                evaluator = OpenAIEvaluator(model=model, timeout=12.0, max_retries=0)
+                evaluator = OpenAIEvaluator(model=model, timeout=probe_timeout, max_retries=0)
             elif provider_id == "claude":
                 from backend.agents.claude_evaluator import ClaudeEvaluator
-                evaluator = ClaudeEvaluator(model=model, timeout=12.0, max_retries=0)
+                evaluator = ClaudeEvaluator(model=model, timeout=probe_timeout, max_retries=0)
             elif provider_id == "deepseek":
                 from backend.agents.deepseek_evaluator import DeepSeekEvaluator
-                evaluator = DeepSeekEvaluator(model=model, timeout=12.0, max_retries=0)
+                evaluator = DeepSeekEvaluator(model=model, timeout=probe_timeout, max_retries=0)
             else:
                 raise ValueError(f"Unknown provider: {provider_id}")
 
@@ -439,30 +440,51 @@ class ProviderHealthService:
             )
 
     def check_all(self, force: bool = False) -> Dict[str, ProviderHealthResult]:
-        """Check all 5 providers concurrently in parallel threads and return results dict."""
-        from concurrent.futures import ThreadPoolExecutor
+        """Check all providers concurrently with a hard per-sweep timeout cap."""
+        from concurrent.futures import ThreadPoolExecutor, wait
 
         results = {}
-        with ThreadPoolExecutor(max_workers=len(PROVIDER_SPECS)) as executor:
-            futures = {
-                pid: executor.submit(self.check_provider, pid, force)
-                for pid in PROVIDER_SPECS
-            }
+        executor = ThreadPoolExecutor(max_workers=len(PROVIDER_SPECS))
+        futures = {
+            pid: executor.submit(self.check_provider, pid, force)
+            for pid in PROVIDER_SPECS
+        }
+        try:
+            done, not_done = wait(futures.values(), timeout=6.0)
             for pid, future in futures.items():
-                try:
-                    results[pid] = future.result()
-                except Exception as exc:
+                if future in done:
+                    try:
+                        results[pid] = future.result()
+                    except Exception as exc:
+                        spec = PROVIDER_SPECS.get(pid, {})
+                        results[pid] = ProviderHealthResult(
+                            provider=pid,
+                            name=spec.get("name", pid),
+                            model=self.get_configured_model(pid),
+                            configured=False,
+                            status=STATUS_ERROR,
+                            status_label=STATUS_LABELS[STATUS_ERROR],
+                            is_available=False,
+                            error=f"Health check execution failed: {exc}",
+                        )
+                else:
                     spec = PROVIDER_SPECS.get(pid, {})
-                    results[pid] = ProviderHealthResult(
+                    timeout_res = ProviderHealthResult(
                         provider=pid,
                         name=spec.get("name", pid),
                         model=self.get_configured_model(pid),
-                        configured=False,
-                        status=STATUS_ERROR,
-                        status_label=STATUS_LABELS[STATUS_ERROR],
+                        configured=self.is_configured(pid),
+                        status=STATUS_NETWORK_ERROR,
+                        status_label=STATUS_LABELS[STATUS_NETWORK_ERROR],
                         is_available=False,
-                        error=f"Health check execution failed: {exc}",
+                        last_verified_at=datetime.now(timezone.utc).isoformat(),
+                        error="Health probe timed out after 6s.",
                     )
+                    results[pid] = timeout_res
+                    with self._lock:
+                        self._cache[pid] = (time.time(), timeout_res)
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
         return results
 
     def get_status_payload(self, force: bool = False) -> Dict[str, Any]:

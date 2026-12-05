@@ -128,3 +128,13 @@ def _configure_test_environment():
                 _TEST_DB_PATH.parent.rmdir()
             except OSError:
                 pass
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter_between_tests():
+    """Ensure per-IP rate-limit buckets do not leak across independent tests."""
+    from backend.security import rate_limiter
+
+    rate_limiter.reset()
+    yield
+    rate_limiter.reset()

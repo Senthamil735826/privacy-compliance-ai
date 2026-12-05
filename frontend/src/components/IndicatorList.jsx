@@ -116,13 +116,15 @@ export function IndicatorList({
 
   // Auto-expand groups when searching
   useEffect(() => {
-    if (searchTerm.trim()) {
+    if (!searchTerm.trim()) return undefined
+    const frameId = requestAnimationFrame(() => {
       const newExpanded = {}
       primaryCategories.forEach((p) => {
         newExpanded[p.id] = true
       })
       setExpandedGroups(newExpanded)
-    }
+    })
+    return () => cancelAnimationFrame(frameId)
   }, [searchTerm, primaryCategories])
 
   function toggleGroup(groupId) {

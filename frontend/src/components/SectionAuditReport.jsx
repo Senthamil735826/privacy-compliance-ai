@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Copy, Check, Download, FileText, ChevronDown } from 'lucide-react'
 import { PRIMARY_MAP, SECONDARY_INDICATORS } from '../data/indicatorsData'
 

@@ -3,9 +3,9 @@ import { CheckCircle2, XCircle, AlertCircle, Clock } from 'lucide-react'
 export function StatusBadge({ status, label, size = 'medium', showIcon = true }) {
   const norm = String(status ?? '').toLowerCase().trim()
 
-  let typeClass = 'status-badge--neutral'
+  let typeClass
   let Icon = null
-  let defaultLabel = label
+  let defaultLabel
 
   if (norm === 'found' || norm === 'detected' || norm === 'compliant') {
     typeClass = 'status-badge--found'
