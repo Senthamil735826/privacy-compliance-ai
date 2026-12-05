@@ -6,27 +6,20 @@ import {
   Search,
   Sparkles,
   FileText,
-  AlertTriangle,
   AlertCircle,
-  CheckCircle2,
-  XCircle,
-  HelpCircle,
   ArrowRight,
   GitBranch,
-  Layers,
-  Scale,
   FileCheck,
   Clock,
   Smartphone,
   Calendar,
-  Layers as LayersIcon,
   Play,
   RotateCw,
   Eye,
   Download,
   Printer,
 } from 'lucide-react'
-import { PRIMARY_CATEGORIES, PRIMARY_MAP } from '../data/indicatorsData'
+import { PRIMARY_CATEGORIES } from '../data/indicatorsData'
 import { estimatePrivacyRiskFromFindings } from '../data/privacyRiskEstimator'
 import { buildAuditRiskReportData, downloadAuditRiskPdf } from '../data/privacyRiskReportBuilder'
 import { PdfViewerModal } from '../components/PdfViewerModal'
@@ -51,9 +44,7 @@ export function OverviewView({
   analysis,
   activeDocumentName,
   onNavigate,
-  onLoadSample,
   onStartNewAudit,
-  loadingSample = false,
   file,
   onSelectFile,
   onAnalyze,
@@ -65,8 +56,6 @@ export function OverviewView({
   isOpenedFromLibrary = false,
   onClearOpenedFromLibrary,
   onResetFile,
-  liveAgentStatus = null,
-  onInspectIndicator = null,
 }) {
   const fileInputRef = useRef(null)
   const auditBoxRef = useRef(null)
@@ -77,7 +66,6 @@ export function OverviewView({
   const metricsColRef = useRef(null)
   const [desktopRowHeight, setDesktopRowHeight] = useState(null)
   const [isDragging, setIsDragging] = useState(false)
-  const [inputMode, setInputMode] = useState('file') // 'file' | 'text'
   const [pastedText, setPastedText] = useState('')
   const [auditName, setAuditName] = useState('')
   const [appName, setAppName] = useState('')
@@ -101,18 +89,20 @@ export function OverviewView({
 
   useEffect(() => {
     if (!libraryPdfFile) {
-      setLibraryPdfUrl(null)
-      return
+      const frameId = requestAnimationFrame(() => setLibraryPdfUrl(null))
+      return () => cancelAnimationFrame(frameId)
     }
     const url = URL.createObjectURL(libraryPdfFile)
-    setLibraryPdfUrl(url)
+    const frameId = requestAnimationFrame(() => setLibraryPdfUrl(url))
     return () => {
+      cancelAnimationFrame(frameId)
       URL.revokeObjectURL(url)
     }
   }, [libraryPdfFile])
 
   useEffect(() => {
-    if (auditCompletedToken > 0) {
+    if (auditCompletedToken <= 0) return undefined
+    const frameId = requestAnimationFrame(() => {
       setPastedText('')
       setAuditName('')
       setAppName('')
@@ -120,18 +110,22 @@ export function OverviewView({
       setShowPdfPreview(false)
       setPdfModalOpen(false)
       setReadyMessage('Ready for another audit.')
-    }
+    })
+    return () => cancelAnimationFrame(frameId)
   }, [auditCompletedToken])
 
   useEffect(() => {
     if (!isSelectedPdf || !(file instanceof File || file instanceof Blob)) {
-      setPdfPreviewUrl(null)
-      return
+      const frameId = requestAnimationFrame(() => setPdfPreviewUrl(null))
+      return () => cancelAnimationFrame(frameId)
     }
     const url = URL.createObjectURL(file)
-    setPdfPreviewUrl(url)
-    setShowPdfPreview(true)
+    const frameId = requestAnimationFrame(() => {
+      setPdfPreviewUrl(url)
+      setShowPdfPreview(true)
+    })
     return () => {
+      cancelAnimationFrame(frameId)
       URL.revokeObjectURL(url)
     }
   }, [file, isSelectedPdf])
@@ -185,7 +179,7 @@ export function OverviewView({
   }, [pastedText, showingLibraryAudit])
 
   const summary = analysis?.compliance_summary
-  const indicators = analysis?.indicators || []
+  const indicators = useMemo(() => analysis?.indicators || [], [analysis])
   const hasAnalysis = Boolean(analysis && indicators.length > 0)
 
   // Drag and drop event handlers
@@ -275,7 +269,6 @@ export function OverviewView({
     return trimmed
   }
 
-  const extractedController = cleanMetaValue(meta.organization)
   const extractedEffectiveDate = cleanMetaValue(meta.effective_date)
   const extractedVersion = cleanMetaValue(meta.version)
 
@@ -330,9 +323,6 @@ export function OverviewView({
       privacyRisk,
     })
   }, [auditReady, analysis, activeDocumentName, activeLibraryEntry, privacyRisk])
-
-  // Budget distribution
-  const budgetDist = summary?.tcam_budget_distribution || null
 
   // Group by primary indicator (A1-A7)
   const categoryStats = useMemo(() => {
